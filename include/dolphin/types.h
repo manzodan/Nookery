@@ -18,6 +18,16 @@ typedef signed   long long int s64;
 typedef unsigned long long int u64;
 #endif
 
+#ifdef TARGET_PC
+#if defined(__cplusplus)
+static_assert(sizeof(s32) == 4 && sizeof(u32) == 4, "GameCube s32/u32 aliases must remain 32-bit");
+static_assert(sizeof(s64) == 8 && sizeof(u64) == 8, "GameCube s64/u64 aliases must remain 64-bit");
+#else
+_Static_assert(sizeof(s32) == 4 && sizeof(u32) == 4, "GameCube s32/u32 aliases must remain 32-bit");
+_Static_assert(sizeof(s64) == 8 && sizeof(u64) == 8, "GameCube s64/u64 aliases must remain 64-bit");
+#endif
+#endif
+
 typedef float  f32;
 typedef double f64;
 
