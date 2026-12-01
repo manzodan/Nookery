@@ -23,8 +23,10 @@ extern "C" {
 typedef u64 Z_OSTime;
 
 int bcmp(const void* v1, const void* v2, size_t size);
+#ifdef _WIN32
 void bcopy(const void* src, void* dst, size_t n);
 void bzero(void* ptr, size_t size);
+#endif
 void osSyncPrintf(const char* fmt, ...);
 void osWritebackDCache(void* vaddr, u32 nbytes);
 u32 osGetCount(void);

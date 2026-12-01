@@ -11,7 +11,9 @@
 #include <alloca.h>
 #endif
 /* Metrowerks __alloca is a compiler built-in; map to standard alloca on PC */
+#ifndef __alloca
 #define __alloca alloca
+#endif
 /* Metrowerks __declspec(section "...") is not supported by GCC.
  * GCC defines __declspec as a builtin keyword, so we must #undef it first. */
 #undef __declspec
@@ -101,7 +103,9 @@ typedef u32 unknown;
 #endif
 #endif
 #ifndef __cplusplus
+#ifndef nullptr
 #define nullptr 0
+#endif
 #endif
 
 // #ifdef __MWERKS__
