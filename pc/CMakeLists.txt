@@ -433,7 +433,7 @@ if(BUILD_TESTING)
         ${DECOMP_ROOT}/include
     )
     add_test(NAME gbi_pointer_test COMMAND gbi_pointer_test)
-endif
+endif()
 
 # Link SDL2 without SDL2main (we define SDL_MAIN_HANDLED)
 if(TARGET SDL2::SDL2)
