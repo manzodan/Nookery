@@ -58,6 +58,14 @@ pacman -S mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-SDL2 mingw-w64-
    pc/build32/bin/AnimalCrossing.exe
    ```
 
+## Experimental Intel macOS OpenGL port
+
+This fork contains an in-progress native macOS port for Intel Macs using the
+legacy OpenGL 3.3 renderer. It is not yet a working release. See
+[BUILDING_MACOS.md](BUILDING_MACOS.md) for requirements and the experimental
+build procedure. The source still needs additional 64-bit pointer and display
+list work before a successful build can be treated as playable.
+
 ## Controls
 
 Keyboard bindings are customizable via `keybindings.ini` (next to the executable). Mouse buttons (Mouse1/Mouse2/Mouse3) can also be assigned.
