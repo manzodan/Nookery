@@ -22,7 +22,7 @@ GCC version suffix depends on the installed MacPorts compiler; set `CC` and
 From the repository root:
 
 ```sh
-./build_macos.sh
+bash build_macos.sh
 ```
 
 The build is deliberately serialized (`--parallel 1`) to reduce memory use on
