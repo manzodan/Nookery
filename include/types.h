@@ -34,13 +34,23 @@
 #define FRAMERATE_SELECT(f60, f50) (f60)
 #endif
 
+/* Match the GameCube ABI: s32/u32 remain 32-bit on LP64 hosts. */
 typedef signed char s8;
 typedef signed short s16;
+#ifdef TARGET_PC
+#include <stdint.h>
+typedef int32_t s32;
+typedef int64_t s64;
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+#else
 typedef signed long s32;
 typedef signed long long s64;
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned long u32;
+#endif
 #ifndef TARGET_PC
 #ifndef _SIZE_T_DEF
 #define _SIZE_T_DEF
@@ -49,7 +59,11 @@ typedef unsigned long size_t;
 #else
 #include <stddef.h>
 #endif
+#ifdef TARGET_PC
+typedef uint64_t u64;
+#else
 typedef unsigned long long u64;
+#endif
 typedef unsigned int uint;
 
 typedef volatile u8 vu8;
