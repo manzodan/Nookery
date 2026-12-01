@@ -51,6 +51,10 @@ add_compile_definitions(
     KEYBOARD_TYPING   # Physical keyboard typing in text editor. Remove for platforms without keyboards.
 )
 
+if(PC_ALLOW_64BIT)
+    add_compile_definitions(PC_ALLOW_64BIT)
+endif()
+
 # Common compiler flags (applied to all sources). GCC is required:
 # the decomp depends on -fno-strict-aliasing/-fwrapv semantics and the
 # PC layer uses GCC builtins.

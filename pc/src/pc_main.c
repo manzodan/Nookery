@@ -12,6 +12,12 @@
 #include "pc_profiler.h"
 #include "m_kankyo.h"
 
+#ifdef __APPLE__
+#include <mach-o/loader.h>
+#elif !defined(_WIN32)
+#include <elf.h>
+#endif
+
 /* prefer discrete GPU on laptops */
 #ifdef _WIN32
 __declspec(dllexport) unsigned long NvOptimusEnablement = 1;
@@ -368,6 +374,48 @@ int main(int argc, char* argv[]) {
         IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)((char*)exe + dos->e_lfanew);
         pc_image_base = (uintptr_t)exe;
         pc_image_end = pc_image_base + nt->OptionalHeader.SizeOfImage;
+    }
+#elif defined(__APPLE__)
+    {
+        Dl_info dl;
+        if (dladdr((void*)main, &dl) && dl.dli_fbase) {
+            const struct mach_header_64* header = (const struct mach_header_64*)dl.dli_fbase;
+            const struct load_command* cmd = (const struct load_command*)(header + 1);
+            uintptr_t text_vmaddr = 0;
+            uintptr_t slide;
+            uintptr_t max_end = 0;
+
+            pc_image_base = (uintptr_t)dl.dli_fbase;
+            for (uint32_t i = 0; i < header->ncmds; i++) {
+                if (cmd->cmd == LC_SEGMENT_64) {
+                    const struct segment_command_64* segment =
+                        (const struct segment_command_64*)cmd;
+                    if (strcmp(segment->segname, "__TEXT") == 0) {
+                        text_vmaddr = (uintptr_t)segment->vmaddr;
+                        break;
+                    }
+                }
+                cmd = (const struct load_command*)((const char*)cmd + cmd->cmdsize);
+            }
+
+            if (text_vmaddr != 0) {
+                slide = pc_image_base - text_vmaddr;
+                cmd = (const struct load_command*)(header + 1);
+                for (uint32_t i = 0; i < header->ncmds; i++) {
+                    if (cmd->cmd == LC_SEGMENT_64) {
+                        const struct segment_command_64* segment =
+                            (const struct segment_command_64*)cmd;
+                        if (strcmp(segment->segname, "__PAGEZERO") != 0) {
+                            uintptr_t seg_end = slide + (uintptr_t)segment->vmaddr
+                                + (uintptr_t)segment->vmsize;
+                            if (seg_end > max_end) max_end = seg_end;
+                        }
+                    }
+                    cmd = (const struct load_command*)((const char*)cmd + cmd->cmdsize);
+                }
+                pc_image_end = max_end;
+            }
+        }
     }
 #else
     {

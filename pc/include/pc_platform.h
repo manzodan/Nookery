@@ -2,9 +2,9 @@
 #ifndef PC_PLATFORM_H
 #define PC_PLATFORM_H
 
-/* 32-bit required: decomp code (JSystem, emu64) casts pointers to u32 */
+/* 32-bit is the default; the experimental 64-bit port opts in via CMake. */
 #include <stdint.h>
-#if UINTPTR_MAX != 0xFFFFFFFFu
+#if UINTPTR_MAX != 0xFFFFFFFFu && !defined(PC_ALLOW_64BIT)
 #error "This project must be compiled as 32-bit (pointer size != 4 bytes)"
 #endif
 
@@ -55,7 +55,6 @@
 #else
 #include <sys/mman.h>
 #include <dlfcn.h>
-#include <elf.h>
 #endif
 
 #ifdef __cplusplus
