@@ -12,6 +12,9 @@
 
 #include "pc_assets.h"
 #include "pc_platform.h"
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+#include "legacy_gl.h"
+#endif
 #include "acgc/game_editor.hpp"
 #include "acgc/game_pointer.hpp"
 #include "aurora_debug.h"
@@ -81,8 +84,8 @@ int g_pc_weather_intensity_override = mEnv_WEATHER_INTENSITY_HEAVY;
 int g_pc_window_w = 640;
 int g_pc_window_h = 480;
 int g_pc_widescreen_stretch = 0;
-unsigned int pc_image_base = 0;
-unsigned int pc_image_end = 0;
+uintptr_t pc_image_base = 0;
+uintptr_t pc_image_end = 0;
 
 static bool s_frame_started = false;
 static bool s_speedhack_hotkey = false;
@@ -138,6 +141,12 @@ bool ac_aurora_begin_frame() {
     acgc::update_settings();
     update_render_size();
     s_frame_started = aurora_begin_frame();
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+    /* Legacy GL context is current; clear and reset per-frame GX state. */
+    if (s_frame_started) {
+        pc_legacy_gl_begin_frame();
+    }
+#endif
     acgc::input::game_pointer().set_running(s_frame_started && aurora_get_timescale() != 0.0f);
     return s_frame_started;
 }
@@ -146,7 +155,13 @@ void ac_aurora_end_frame() {
     if (s_frame_started) {
         acgc::ui::update();
         ac_debug_imgui_draw();
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+        /* Present the GL back buffer. UI rendering in this build is
+         * untested (Aurora runs BACKEND_NULL; see RESTORE_NOTES.md). */
+        pc_legacy_gl_end_frame();
+#else
         aurora_end_frame();
+#endif
         pc_emu64_tlut_frame_drained();
         s_frame_started = false;
         apply_frame_limit();
@@ -599,6 +614,15 @@ int main(int argc, char* argv[]) {
     g_pc_window_w = windowDimensions.width;
     g_pc_window_h = windowDimensions.height;
     update_render_size();
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+    /* Create the GL 3.3 core context on Aurora's SDL3 window and run
+     * pc_gx_init(). Aurora runs BACKEND_NULL in this build. */
+    if (pc_legacy_gl_init() != 0) {
+        VideoLog.error("Could not initialize the legacy OpenGL renderer");
+        aurora_shutdown();
+        return 1;
+    }
+#endif
     PADSetSpec(PAD_SPEC_5);
     PADInit();
     acgc::controller_ports::initialize();

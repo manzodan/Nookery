@@ -233,7 +233,7 @@ void* JKRAramArchive::fetchResource(SDIFileEntry* fileEntry, u32* pSize) {
         if (pSize)
             *pSize = fileEntry->mSize;
     } else {
-        u32 addres = mBlock->getAddress();
+        JKRAramAddress addres = mBlock->getAddress();
         int compression = JKRConvertAttrToCompressionType(fileEntry->mFlag >> 0x18);
         u32 size =
             fetchResource_subroutine(fileEntry->mDataOffset + addres, fileEntry->mSize, mHeap, compression, &data);

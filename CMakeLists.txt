@@ -37,6 +37,16 @@ if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" OR (MSVC AND CMAKE_CXX_CO
 endif ()
 
 option(ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+# Renderer backend selection (see RESTORE_NOTES.md).
+#   aurora    - Aurora/WebGPU backend (default, 1.0 behavior)
+#   legacy-gl - restored legacy OpenGL renderer (pc/legacy-gl/)
+# The two backends are never linked together.
+set(NOOKERY_RENDERER "aurora" CACHE STRING "Renderer backend: aurora or legacy-gl")
+set_property(CACHE NOOKERY_RENDERER PROPERTY STRINGS aurora legacy-gl)
+if (NOT NOOKERY_RENDERER STREQUAL "aurora" AND NOT NOOKERY_RENDERER STREQUAL "legacy-gl")
+    message(FATAL_ERROR "NOOKERY_RENDERER must be 'aurora' or 'legacy-gl', got '${NOOKERY_RENDERER}'")
+endif ()
 if (ENABLE_SANITIZERS)
     if (CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" AND
             CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
@@ -65,6 +75,18 @@ endif ()
 set(AURORA_ENABLE_DVD ON CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_CARD ON CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_RMLUI ON CACHE BOOL "" FORCE)
+if (NOOKERY_RENDERER STREQUAL "legacy-gl")
+    # Aurora's GX target (aurora_gx) is not linked in the legacy-gl build;
+    # aurora_core references gx::fifo::* / gfx::* symbols that live there,
+    # so the whole GX subsystem is switched off and Aurora creates its
+    # window with BACKEND_NULL. The legacy renderer provides the Aurora GX
+    # symbols pc/ still calls as stubs (pc/legacy-gl/legacy_gl.cpp).
+    set(AURORA_ENABLE_GX OFF CACHE BOOL "" FORCE)
+else ()
+    # Set explicitly in both branches: the cache value otherwise sticks
+    # when switching NOOKERY_RENDERER back and forth in one build dir.
+    set(AURORA_ENABLE_GX ON CACHE BOOL "" FORCE)
+endif ()
 add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
 if (ANDROID AND TARGET _cargo-build_nod)
     # NDK r30+ requires a versioned target triple
@@ -467,6 +489,33 @@ if (ANDROID)
 else ()
     add_executable(acgc ${ACGC_APPLICATION_SOURCES})
 endif ()
+
+# Legacy OpenGL renderer (NOOKERY_RENDERER=legacy-gl only).
+if (NOOKERY_RENDERER STREQUAL "legacy-gl")
+    target_sources(acgc PRIVATE
+        pc/legacy-gl/legacy_gl_gx.c
+        pc/legacy-gl/legacy_gl_gx_tev.c
+        pc/legacy-gl/legacy_gl_gx_texture.c
+        pc/legacy-gl/legacy_gl_profiler.c
+        pc/legacy-gl/legacy_gl.cpp
+        pc/legacy-gl/glad/src/gl.c
+    )
+    # legacy_gl_gbi_runtime.c is restored for reference but NOT compiled:
+    # no caller in the renderer; the uintptr_t Gwords sidecar supersedes it.
+    target_include_directories(acgc PRIVATE
+        pc/legacy-gl
+        pc/legacy-gl/glad/include
+    )
+    target_compile_definitions(acgc PRIVATE NOOKERY_RENDERER_LEGACY_GL=1)
+    # TEV shaders are loaded CWD-relative ("shaders/default.vert"); copy
+    # them next to the executable, like the res/ tree.
+    add_custom_command(TARGET acgc POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${PC_ROOT}/legacy-gl/shaders" "$<TARGET_FILE_DIR:acgc>/shaders"
+        COMMENT "Copying legacy-gl shaders"
+        VERBATIM
+    )
+endif ()
 borealis_configure_android_application(acgc)
 
 if (UNIX)
@@ -495,7 +544,7 @@ target_link_libraries(acgc PRIVATE
     aurora::card
     aurora::core
     aurora::dvd
-    aurora::gx
+    $<$<STREQUAL:${NOOKERY_RENDERER},aurora>:aurora::gx>
     aurora::main
     aurora::mtx
     aurora::os

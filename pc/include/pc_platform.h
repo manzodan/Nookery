@@ -98,8 +98,8 @@ int  pc_platform_base_path(const char* relative_path, char* output, size_t outpu
 int  pc_clock_minutes(void);
 
 /* EXE image range for seg2k0 pointer disambiguation (vs N64 segment addresses) */
-extern unsigned int pc_image_base;
-extern unsigned int pc_image_end;
+extern uintptr_t pc_image_base;
+extern uintptr_t pc_image_end;
 
 /* --- Per-frame diagnostics --- */
 extern int pc_emu64_frame_cmds;

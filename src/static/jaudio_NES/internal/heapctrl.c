@@ -252,7 +252,7 @@ void Jac_CutdownHeap(jaheap_* unused_heap)
  * Address:	8000EDE0
  * Size:	00005C
  */
-void Jac_InitMotherHeap(jaheap_* heap, u32 startAddr, u32 size, u8 memType)
+void Jac_InitMotherHeap(jaheap_* heap, uintptr_t startAddr, u32 size, u8 memType)
 {
 	heap->startAddress     = startAddr + 0x1f & 0xffffffe0;
 	heap->usedSize         = 0;

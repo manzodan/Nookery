@@ -1,0 +1,36 @@
+/* legacy_gl.h - glue between Aurora's SDL3 window and the restored legacy
+ * OpenGL renderer (legacy-gl backend only).
+ *
+ * The legacy renderer needs a current GL 3.3 core context and a present
+ * step; both come from Aurora's SDL3 window in this build. The frame
+ * begin/end hooks are called from ac_aurora_begin_frame /
+ * ac_aurora_end_frame in pc/src/aurora_platform.cpp.
+ */
+#ifndef NOOKERY_LEGACY_GL_H
+#define NOOKERY_LEGACY_GL_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Create the GL context on Aurora's window, load glad, and run pc_gx_init().
+ * Call once, after aurora_initialize(). Returns 0 on success, -1 on failure. */
+int pc_legacy_gl_init(void);
+
+/* Run pc_gx_shutdown() and destroy the GL context. */
+void pc_legacy_gl_shutdown(void);
+
+/* One frame: runs pc_gx_begin_frame() (clears, resets per-frame state). */
+void pc_legacy_gl_begin_frame(void);
+
+/* Present: SDL_GL_SwapWindow on Aurora's window. */
+void pc_legacy_gl_end_frame(void);
+
+/* GX API entry used by the Aurora stubs below (defined in legacy_gl_gx.c). */
+void GXFlush(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NOOKERY_LEGACY_GL_H */

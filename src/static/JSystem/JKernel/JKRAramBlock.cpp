@@ -1,6 +1,6 @@
 #include "JSystem/JKernel/JKRAram.h"
 
-JKRAramBlock::JKRAramBlock(u32 address, u32 size, u32 freeSize, u8 groupID, bool tempMemory)
+JKRAramBlock::JKRAramBlock(JKRAramAddress address, u32 size, u32 freeSize, u8 groupID, bool tempMemory)
     : mLink(this), mAddress(address), mSize(size), mFreeSize(freeSize), mGroupID(groupID), mIsTempMemory(tempMemory) {
 }
 
@@ -18,7 +18,7 @@ JKRAramBlock::~JKRAramBlock() {
 }
 
 JKRAramBlock* JKRAramBlock::allocHead(u32 size, u8 groupID, JKRAramHeap* heap) {
-    u32 address = this->mAddress + this->mSize;
+    JKRAramAddress address = this->mAddress + this->mSize;
     u32 freeSize = this->mFreeSize - size;
 
     JKRAramBlock* block = JKR_NEW_ARGS(heap->mHeap, 0) JKRAramBlock(address, size, freeSize, groupID, false);
@@ -28,7 +28,7 @@ JKRAramBlock* JKRAramBlock::allocHead(u32 size, u8 groupID, JKRAramHeap* heap) {
 }
 
 JKRAramBlock* JKRAramBlock::allocTail(u32 size, u8 groupID, JKRAramHeap* heap) {
-    u32 address = this->mAddress + this->mSize + this->mFreeSize - size;
+    JKRAramAddress address = this->mAddress + this->mSize + this->mFreeSize - size;
 
     JKRAramBlock* block = JKR_NEW_ARGS(heap->mHeap, 0) JKRAramBlock(address, size, 0, groupID, true);
     this->mFreeSize -= size;

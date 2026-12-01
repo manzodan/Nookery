@@ -34,7 +34,7 @@ OSMessage JKRAram::sMessageBuffer[4] = {
 OSMessageQueue JKRAram::sMessageQueue = { 0 };
 
 JKRAram::JKRAram(u32 bufSize, u32 graphSize, s32 priority) : JKRThread(0x4000, 0x10, priority) {
-    u32 aramBase = ARInit(mStackArray, ARRAY_COUNT(mStackArray));
+    uintptr_t aramBase = ARInit(mStackArray, ARRAY_COUNT(mStackArray));
     ARQInit();
 
     u32 aramSize = ARGetSize();
@@ -47,16 +47,16 @@ JKRAram::JKRAram(u32 bufSize, u32 graphSize, s32 priority) : JKRThread(0x4000, 0
         mUserMemorySize = (aramSize - (bufSize + graphSize) - aramBase);
     }
 
-    mAudioMemoryPtr = ARAlloc(mAudioMemorySize);
-    mGraphMemoryPtr = ARAlloc(mGraphMemorySize);
+    mAudioMemoryPtr = (JKRAramAddress)ARAlloc(mAudioMemorySize);
+    mGraphMemoryPtr = (JKRAramAddress)ARAlloc(mGraphMemorySize);
 
     if (mUserMemorySize != 0) { // ternary?
-        mUserMemoryPtr = ARAlloc(mUserMemorySize);
+        mUserMemoryPtr = (JKRAramAddress)ARAlloc(mUserMemorySize);
     } else {
-        mUserMemoryPtr = (u32)0;
+        mUserMemoryPtr = (JKRAramAddress)0;
     }
 
-    mAramHeap = JKR_NEW_ARGS(JKRHeap::getSystemHeap(), 0) JKRAramHeap(mGraphMemoryPtr, mGraphMemorySize);
+    mAramHeap = JKR_NEW_ARGS(JKRHeap::getSystemHeap(), 0) JKRAramHeap((JKRAramAddress)mGraphMemoryPtr, mGraphMemorySize);
 }
 
 JKRAram::~JKRAram() {
@@ -107,10 +107,10 @@ void JKRAram::changeGroupIdIfNeed(u8* data, int groupId) {
     }
 }
 
-JKRAramBlock* JKRAram::mainRamToAram(u8* buf, u32 address, u32 alignedSize, JKRExpandSwitch expandSwitch, u32 fileSize,
+JKRAramBlock* JKRAram::mainRamToAram(u8* buf, JKRAramAddress address, u32 alignedSize, JKRExpandSwitch expandSwitch, u32 fileSize,
                                      JKRHeap* heap, int id) {
     JKRAramBlock* block = nullptr;
-    checkOkAddress(buf, address, nullptr, 0);
+    checkOkAddress(buf, (u32)address, nullptr, 0);
     if (expandSwitch == EXPAND_SWITCH_DECOMPRESS) {
         expandSwitch =
             (JKRCheckCompressed(buf) == JKRCOMPRESSION_NONE) ? EXPAND_SWITCH_DEFAULT : EXPAND_SWITCH_DECOMPRESS;
@@ -167,7 +167,7 @@ JKRAramBlock* JKRAram::mainRamToAram(u8* buf, JKRAramBlock* block, u32 alignedSi
     checkOkAddress(buf, 0, block, 0);
 
     if (block == nullptr) {
-        return mainRamToAram(buf, (u32)0, alignedSize, expandSwitch, fileSize, heap, id);
+        return mainRamToAram(buf, (JKRAramAddress)0, alignedSize, expandSwitch, fileSize, heap, id);
     }
 
     u32 blockSize = block->getSize();
@@ -182,13 +182,13 @@ JKRAramBlock* JKRAram::mainRamToAram(u8* buf, JKRAramBlock* block, u32 alignedSi
 }
 
 // TODO: figure out name of parameter 5
-u8* JKRAram::aramToMainRam(u32 address, u8* buf, u32 srcSize, JKRExpandSwitch expandSwitch, u32 p5, JKRHeap* heap,
+u8* JKRAram::aramToMainRam(JKRAramAddress address, u8* buf, u32 srcSize, JKRExpandSwitch expandSwitch, u32 p5, JKRHeap* heap,
                            int id, u32* pSize) {
     int compression = JKRCOMPRESSION_NONE;
     if (pSize)
         *pSize = 0;
 
-    checkOkAddress(buf, address, nullptr, 0);
+    checkOkAddress(buf, (u32)address, nullptr, 0);
 
     u32 expandSize;
     if (expandSwitch == EXPAND_SWITCH_DECOMPRESS) {
@@ -296,7 +296,7 @@ static u8* refCurrent;
 static u32 srcOffset;
 static u32 transLeft;
 static u8* srcLimit;
-static u32 srcAddress;
+static uintptr_t srcAddress;
 static u32 fileOffset;
 static u32 readCount;
 static u32 maxDest;
@@ -312,7 +312,7 @@ void JKRAram::aramSync(JKRAMCommand*, int) {
     // JUT_REPORT_MSG("bad aramSync\n");
 }
 
-int JKRDecompressFromAramToMainRam(u32 src, void* dst, u32 srcLength, u32 dstLength, u32 offset) {
+int JKRDecompressFromAramToMainRam(uintptr_t src, void* dst, u32 srcLength, u32 dstLength, u32 offset) {
     szpBuf = (u8*)JKRAllocFromSysHeap(SZP_BUFFERSIZE, 32);
 
     JUT_ASSERT(szpBuf != 0);

@@ -14,7 +14,7 @@ JSUList<JKRADCommand> JKRDvdAramRipper::sDvdAramAsyncList;
 bool JKRDvdAramRipper::errorRetry = true;
 int JKRDvdAramRipper::sSZSBufferSize = 0x400;
 
-JKRAramBlock* JKRDvdAramRipper::loadToAram(s32 entrynum, u32 p2, JKRExpandSwitch expSwitch, u32 p6, u32 p7) {
+JKRAramBlock* JKRDvdAramRipper::loadToAram(s32 entrynum, uintptr_t p2, JKRExpandSwitch expSwitch, u32 p6, u32 p7) {
     JKRDvdFile dvdFile;
     if (!dvdFile.open(entrynum))
         return nullptr;
@@ -22,7 +22,7 @@ JKRAramBlock* JKRDvdAramRipper::loadToAram(s32 entrynum, u32 p2, JKRExpandSwitch
         return loadToAram(&dvdFile, p2, expSwitch, p6, p7);
 }
 
-JKRAramBlock* JKRDvdAramRipper::loadToAram(JKRDvdFile* dvdFile, u32 p1, JKRExpandSwitch p2, u32 p3, u32 p4) {
+JKRAramBlock* JKRDvdAramRipper::loadToAram(JKRDvdFile* dvdFile, uintptr_t p1, JKRExpandSwitch p2, u32 p3, u32 p4) {
     JKRADCommand* command = loadToAram_Async(dvdFile, p1, p2, nullptr, p3, p4);
     syncAram(command, 0);
 
@@ -36,11 +36,11 @@ JKRAramBlock* JKRDvdAramRipper::loadToAram(JKRDvdFile* dvdFile, u32 p1, JKRExpan
     return result;
 }
 
-JKRADCommand* JKRDvdAramRipper::loadToAram_Async(JKRDvdFile* dvdFile, u32 p1, JKRExpandSwitch expSwitch,
+JKRADCommand* JKRDvdAramRipper::loadToAram_Async(JKRDvdFile* dvdFile, uintptr_t p1, JKRExpandSwitch expSwitch,
                                                  JKRADCommand::LoadCallback cb, u32 p4, u32 p5) {
     JKRADCommand* command = JKR_NEW_ARGS(JKRGetSystemHeap(), -4) JKRADCommand();
     command->mDvdFile = dvdFile;
-    command->_1C = p1;
+    command->_1C = (u32)p1;  /* ARAM address: fits in u32 */
     command->mBlock = nullptr;
     command->mExpandSwitch = expSwitch;
     command->mCallBack = cb;
@@ -139,13 +139,13 @@ JKRADCommand* JKRDvdAramRipper::callCommand_Async(JKRADCommand* command) {
 
         if (compression == 0) {
             command->mStreamCommand =
-                JKRAramStream::write_StreamToAram_Async(stream, command->_1C, fileSize - command->_14, command->_14);
+                JKRAramStream::write_StreamToAram_Async(stream, (uintptr_t)command->_1C, fileSize - command->_14, command->_14);
         } else if (compression == JKRCOMPRESSION_YAY0) {
             command->mStreamCommand =
                 JKRAramStream::write_StreamToAram_Async(stream, command->_1C, fileSize - command->_14, command->_14);
         } else if (compression == JKRCOMPRESSION_YAZ0) {
             command->mStreamCommand = nullptr;
-            JKRDecompressFromDVDToAram(command->mDvdFile, command->_1C, fileSize, uncompressedSize, command->_14, 0);
+            JKRDecompressFromDVDToAram(command->mDvdFile, (uintptr_t)command->_1C, fileSize, uncompressedSize, command->_14, 0);
         }
 
         if (!command->mCallBack) {
@@ -212,12 +212,12 @@ static bool isInitMutex;
 static u32* tsPtr;
 static u32 tsArea;
 
-static int decompSZS_subroutine(u8*, u32);
+static int decompSZS_subroutine(u8*, uintptr_t);
 static u8* firstSrcData();
 static u8* nextSrcData(u8*);
-static u32 dmaBufferFlush(u32);
+static u32 dmaBufferFlush(uintptr_t);
 
-int JKRDecompressFromDVDToAram(JKRDvdFile* dvdFile, u32 address, u32 fileSize, u32 _maxDest, u32 _fileOffset,
+int JKRDecompressFromDVDToAram(JKRDvdFile* dvdFile, uintptr_t address, u32 fileSize, u32 _maxDest, u32 _fileOffset,
                                u32 _srcOffset) {
     int result = 0;
     szpBuf = (u8*)JKRAllocFromSysHeap(SZP_BUFFERSIZE, 32);
@@ -252,14 +252,14 @@ int JKRDecompressFromDVDToAram(JKRDvdFile* dvdFile, u32 address, u32 fileSize, u
     return result;
 }
 
-int decompSZS_subroutine(u8* src, u32 dmaAddr) {
-    u32 endPtr;
+int decompSZS_subroutine(u8* src, uintptr_t dmaAddr) {
+    uintptr_t endPtr;
     u8* copySource;
     s32 validBitCount = 0;
     s32 currCodeByte = 0;
     s32 numBytes;
 
-    u32 dmaStart = dmaAddr;
+    uintptr_t dmaStart = dmaAddr;
 
     if (src[0] != 'Y' || src[1] != 'a' || src[2] != 'z' || src[3] != '0')
         return -1;
@@ -368,7 +368,7 @@ u8* nextSrcData(u8* src) {
         buf = szpBuf;
 
     memcpy(buf, src, limit);
-    u32 transSize = (u32)(szpEnd - (buf + limit));
+    uintptr_t transSize = (uintptr_t)(szpEnd - (buf + limit));
     if (transSize > transLeft)
         transSize = transLeft;
 
@@ -392,7 +392,7 @@ u8* nextSrcData(u8* src) {
     return buf;
 }
 
-u32 dmaBufferFlush(u32 src) {
+u32 dmaBufferFlush(uintptr_t src) {
     if (dmaCurrent == dmaBuf) {
         return 0;
     } else {

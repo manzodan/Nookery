@@ -31,14 +31,14 @@ class JKRAMCommand;
 
 class JKRAramBlock {
   public:
-    JKRAramBlock(u32 address, u32 size, u32 freeSize, u8 groupID, bool tempMemory);
+    JKRAramBlock(JKRAramAddress address, u32 size, u32 freeSize, u8 groupID, bool tempMemory);
 
     virtual ~JKRAramBlock();
 
     JKRAramBlock* allocHead(u32 size, u8 groupID, JKRAramHeap* heap);
     JKRAramBlock* allocTail(u32 size, u8 groupID, JKRAramHeap* heap);
 
-    u32 getAddress() const {
+    JKRAramAddress getAddress() const {
         return this->mAddress;
     }
     u32 getSize() const {
@@ -55,7 +55,7 @@ class JKRAramBlock {
     }
 
     JSULink<JKRAramBlock> mLink;
-    u32 mAddress;
+    JKRAramAddress mAddress;
     u32 mSize;
     u32 mFreeSize;
     u8 mGroupID;
@@ -68,7 +68,7 @@ class JKRAramHeap : public JKRDisposer {
   public:
     enum EAllocMode { Head = 0, Tail = 1 };
 
-    JKRAramHeap(u32 baseAddress, u32 size);
+    JKRAramHeap(JKRAramAddress baseAddress, u32 size);
 
     virtual ~JKRAramHeap();
 
@@ -99,8 +99,8 @@ class JKRAramHeap : public JKRDisposer {
 
     OSMutex mMutex;
     JKRHeap* mHeap;
-    u32 mHeadAddress;
-    u32 mTailAddress;
+    JKRAramAddress mHeadAddress;
+    JKRAramAddress mTailAddress;
     u32 mSize;
     u8 mGroupID;
 
@@ -118,14 +118,14 @@ class JKRAram : public JKRThread {
     static void changeGroupIdIfNeed(u8* data, int groupId);
 
     static JKRAram* create(u32, u32, s32, s32, s32);
-    static JKRAramBlock* mainRamToAram(u8*, u32, u32, JKRExpandSwitch, u32, JKRHeap*, int);
+    static JKRAramBlock* mainRamToAram(u8*, JKRAramAddress, u32, JKRExpandSwitch, u32, JKRHeap*, int);
     static JKRAramBlock* mainRamToAram(u8*, JKRAramBlock* block, u32, JKRExpandSwitch, u32, JKRHeap*, int);
-    static u8* aramToMainRam(u32, u8*, u32, JKRExpandSwitch, u32, JKRHeap*, int, u32*);
+    static u8* aramToMainRam(JKRAramAddress, u8*, u32, JKRExpandSwitch, u32, JKRHeap*, int, u32*);
     static u8* aramToMainRam(JKRAramBlock*, u8*, u32, u32, JKRExpandSwitch, u32, JKRHeap*, int, u32*);
 
     void aramSync(JKRAMCommand*, int);
 
-    u32 getAudioMemory() const {
+    JKRAramAddress getAudioMemory() const {
         return mAudioMemoryPtr;
     }
 
@@ -159,11 +159,11 @@ class JKRAram : public JKRThread {
     static OSMessageQueue sMessageQueue;
     static JSUList<JKRAMCommand> sAramCommandList;
 
-    u32 mAudioMemoryPtr;    // _7C
+    JKRAramAddress mAudioMemoryPtr;    // _7C
     u32 mAudioMemorySize;   // _80
-    u32 mGraphMemoryPtr;    // _84
+    JKRAramAddress mGraphMemoryPtr;    // _84
     u32 mGraphMemorySize;   // _88
-    u32 mUserMemoryPtr;     // _8C
+    JKRAramAddress mUserMemoryPtr;     // _8C
     u32 mUserMemorySize;    // _90
     JKRAramHeap* mAramHeap; // _94
     u32 mStackArray[3];     // _98
@@ -241,7 +241,7 @@ class JKRAramStreamCommand {
     JKRAramStreamCommand();
 
     ECommandType type;             // _00
-    u32 mAddress;                  // _04
+    JKRAramAddress mAddress;       // _04
     u32 mSize;                     // _08
     u32 _0C;                       // _0C
     JSUFileInputStream* mStream;   // _10
@@ -269,7 +269,7 @@ class JKRAramStream : public JKRThread {
     static u32 readFromAram();
     static s32 writeToAram(JKRAramStreamCommand*);
     static JKRAramStreamCommand* write_StreamToAram_Async(JSUFileInputStream*, JKRAramBlock*, u32, u32);
-    static JKRAramStreamCommand* write_StreamToAram_Async(JSUFileInputStream*, u32, u32, u32);
+    static JKRAramStreamCommand* write_StreamToAram_Async(JSUFileInputStream*, JKRAramAddress, u32, u32);
     static JKRAramStreamCommand* sync(JKRAramStreamCommand*, BOOL);
     static void setTransBuffer(u8*, u32, JKRHeap*);
 
@@ -293,12 +293,12 @@ inline void JKRFreeToAram(JKRAramBlock* block) {
     JKRAram::getAramHeap()->free(block);
 }
 
-inline u8* JKRAramToMainRam(u32 address, u8* buf, u32 bufSize, JKRExpandSwitch expandSwitch, u32 p5, JKRHeap* heap,
+inline u8* JKRAramToMainRam(JKRAramAddress address, u8* buf, u32 bufSize, JKRExpandSwitch expandSwitch, u32 p5, JKRHeap* heap,
                             int id, u32* pSize) {
     return JKRAram::aramToMainRam(address, buf, bufSize, expandSwitch, p5, heap, id, pSize);
 }
 
-inline JKRAramBlock* JKRMainRamToAram(u8* buf, u32 bufSize, u32 alignedSize, JKRExpandSwitch expandSwitch, u32 fileSize,
+inline JKRAramBlock* JKRMainRamToAram(u8* buf, JKRAramAddress bufSize, u32 alignedSize, JKRExpandSwitch expandSwitch, u32 fileSize,
                                       JKRHeap* heap, int id, u32) {
     return JKRAram::mainRamToAram(buf, bufSize, alignedSize, expandSwitch, fileSize, heap, id);
 }

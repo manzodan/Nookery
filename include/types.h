@@ -22,6 +22,15 @@
 #include <dolphin/types.h>
 #include "macros.h"
 
+#ifdef TARGET_PC
+/* Fixed-width aliases for GC-binary-layout structs (PR #48): on 64-bit PC,
+ * plain s32/u32 from <dolphin/types.h> are already int32_t/uint32_t; these
+ * aliases exist for code that must spell out the 32-bit width explicitly. */
+#include <stdint.h>
+typedef int32_t s32_compat;
+typedef uint32_t u32_compat;
+#endif
+
 #define VER_GAFE01_00 0
 #define VER_GAFU01_00 1
 

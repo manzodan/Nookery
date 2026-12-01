@@ -56,7 +56,7 @@ extern s16* DspbufProcess(DSPBUF_EVENTS event) {
                 /* Hardware DSP buffer addresses are unused by the software mixer. */
                 DsyncFrame(JAC_SUBFRAMES, 0, 0);
 #else
-                DsyncFrame(JAC_SUBFRAMES, (u32)dsp_buf[write_buffer], (u32)&dsp_buf[write_buffer][JAC_FRAMESAMPLES]);
+                DsyncFrame(JAC_SUBFRAMES, (uintptr_t)dsp_buf[write_buffer], (uintptr_t)&dsp_buf[write_buffer][JAC_FRAMESAMPLES]);
 #endif
                 dspstatus = 1;
                 UpdateDSP();
