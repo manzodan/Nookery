@@ -22,7 +22,11 @@ PCSettings g_pc_settings = {
     .cstick_deadzone = 12,
 };
 
-static const char* SETTINGS_FILE = "settings.ini";
+static char SETTINGS_FILE[512];
+
+static void pc_settings_resolve_path(void) {
+    pc_platform_resolve_path("settings.ini", SETTINGS_FILE, sizeof(SETTINGS_FILE));
+}
 
 static const char* DEFAULT_SETTINGS =
     "[Graphics]\n"
@@ -158,6 +162,7 @@ static void write_defaults(const char* path) {
 }
 
 void pc_settings_save(void) {
+    pc_settings_resolve_path();
     FILE* f = fopen(SETTINGS_FILE, "w");
     if (!f) {
         printf("[Settings] Failed to write %s\n", SETTINGS_FILE);
@@ -358,6 +363,7 @@ void pc_settings_apply(void) {
 }
 
 void pc_settings_load(void) {
+    pc_settings_resolve_path();
     FILE* f = fopen(SETTINGS_FILE, "r");
     if (!f) {
         write_defaults(SETTINGS_FILE);

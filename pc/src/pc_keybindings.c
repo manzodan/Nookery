@@ -51,7 +51,11 @@ static const PCPadBindings s_pad_defaults = {
 PCKeybindings g_pc_keybindings;
 PCPadBindings g_pc_padbindings;
 
-static const char* KEYBINDINGS_FILE = "keybindings.ini";
+static char KEYBINDINGS_FILE[512];
+
+static void pc_keybindings_resolve_path(void) {
+    pc_platform_resolve_path("keybindings.ini", KEYBINDINGS_FILE, sizeof(KEYBINDINGS_FILE));
+}
 
 /* mapping table: ini key name -> offset into PCKeybindings */
 typedef struct {
@@ -258,6 +262,7 @@ void pc_keybindings_reset_defaults(void) {
 }
 
 void pc_keybindings_save(void) {
+    pc_keybindings_resolve_path();
     FILE* f = fopen(KEYBINDINGS_FILE, "w");
     if (!f) {
         printf("[Keybindings] Failed to write %s\n", KEYBINDINGS_FILE);
@@ -301,6 +306,7 @@ void pc_keybindings_save(void) {
 }
 
 void pc_keybindings_load(void) {
+    pc_keybindings_resolve_path();
     pc_keybindings_reset_defaults();
 
     FILE* f = fopen(KEYBINDINGS_FILE, "r");

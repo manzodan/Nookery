@@ -25,6 +25,19 @@ From the repository root:
 bash build_macos.sh
 ```
 
+For compiler, SDK, architecture, CMake, SDL2, and OpenGL diagnostics:
+
+```sh
+bash build_macos.sh --diagnostics
+```
+
+Configure and build output is saved under:
+
+```
+pc/build-macos/logs/cmake-configure.log
+pc/build-macos/logs/cmake-build.log
+```
+
 The build is deliberately serialized (`--parallel 1`) to reduce memory use on
 older machines. CMake output and compiler errors are useful diagnostics during
 the ongoing 64-bit port.

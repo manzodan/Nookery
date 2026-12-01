@@ -35,6 +35,29 @@ must be considered source-porting work only, not a buildable or playable port.
 
 ## Validation
 
+The branch baseline for the next audit step is HEAD
+`864f548da513ee096543c0df7ce0e94ceff1bbd1` on
+`intel-macos-opengl`.
+
+Phase 1 design has been recorded in `docs/64BIT_AUDIT.md`. The GBI migration
+has not been implemented; no claims of native compilation or gameplay should be
+made from the design document.
+
+Phase 2 now includes a documented host-pointer audit and narrow fixes for PC
+texture/TLUT objects, EFB texture keys, executable image ranges, and ARAM/ARQ
+host addresses. The Linux build check is blocked by missing SDL2 development
+headers and package-install permissions in this environment.
+
+Phase 3 work now enforces `CMAKE_OSX_ARCHITECTURES=x86_64`, a macOS 12
+deployment target, predictable configure/build logs, and executable-relative
+ROM/settings/keybinding lookup for the macOS target. Native macOS configure,
+framework linkage, and runtime behavior remain unverified outside macOS.
+
+Phase 1 GBI implementation has begun. The native `uintptr_t` sidecar and
+standalone pointer test are present, but the complete command-consumer
+migration has not been certified. `pc/tests/gbi_pointer_test.c` passes under
+the Linux LP64 host.
+
 No native macOS compile, launch, or gameplay test has been performed yet.
 The target Mac's OpenGL capability has been verified separately, but that does
 not establish that the port builds or runs.

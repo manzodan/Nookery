@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 project(ac_pc C CXX)
 
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS deployment target")
+    set(CMAKE_OSX_ARCHITECTURES "x86_64" CACHE STRING "macOS architecture")
+    if(NOT CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
+        message(FATAL_ERROR "This build must use CMAKE_OSX_ARCHITECTURES=x86_64.")
+    endif()
+endif()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
@@ -271,7 +279,6 @@ set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_gx.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_gx_tev.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_gx_texture.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_gbi_runtime.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_os.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_dvd.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_pad.c
@@ -416,6 +423,17 @@ add_executable(ac_pc
     ${GAME_CXX_SOURCES}
     ${RC_FILE}
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(gbi_pointer_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/gbi_pointer_test.c
+    )
+    target_include_directories(gbi_pointer_test PRIVATE
+        ${DECOMP_ROOT}/include
+    )
+    add_test(NAME gbi_pointer_test COMMAND gbi_pointer_test)
+endif
 
 # Link SDL2 without SDL2main (we define SDL_MAIN_HANDLED)
 if(TARGET SDL2::SDL2)

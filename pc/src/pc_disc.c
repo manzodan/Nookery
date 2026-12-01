@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include "types.h"
 #include "pc_disc.h"
+#include "pc_platform.h"
 
 extern int g_pc_verbose;
 
@@ -290,17 +291,16 @@ static int find_disc_image(char* out_path, int out_sz) {
     int d;
 
     for (d = 0; dirs[d]; d++) {
-        DIR* dp = opendir(dirs[d]);
+        char resolved_dir[512];
+        pc_platform_resolve_path(dirs[d], resolved_dir, sizeof(resolved_dir));
+        DIR* dp = opendir(resolved_dir);
         struct dirent* ent;
         if (!dp) continue;
         while ((ent = readdir(dp)) != NULL) {
             if (str_ends_ci(ent->d_name, ".ciso") ||
                 str_ends_ci(ent->d_name, ".iso")  ||
                 str_ends_ci(ent->d_name, ".gcm")) {
-                if (strcmp(dirs[d], ".") == 0)
-                    snprintf(out_path, out_sz, "%s", ent->d_name);
-                else
-                    snprintf(out_path, out_sz, "%s/%s", dirs[d], ent->d_name);
+                snprintf(out_path, out_sz, "%s/%s", resolved_dir, ent->d_name);
                 closedir(dp);
                 return 1;
             }

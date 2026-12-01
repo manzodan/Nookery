@@ -7,6 +7,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$SCRIPT_DIR/pc/build-macos"
 BIN_DIR="$BUILD_DIR/bin"
+LOG_DIR="$BUILD_DIR/logs"
+DIAGNOSTICS=0
+
+if [[ "${1:-}" == "--diagnostics" ]]; then
+    DIAGNOSTICS=1
+fi
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "Error: this script must run on macOS." >&2
@@ -64,16 +70,27 @@ echo
 
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
+mkdir -p "$LOG_DIR"
+
+if [[ "$DIAGNOSTICS" -eq 1 ]]; then
+    echo "macOS:        $(sw_vers -productName) $(sw_vers -productVersion) $(uname -m)"
+    echo "SDK:          $(xcrun --show-sdk-path)"
+    echo "CMake:        $(cmake --version | head -n 1)"
+    echo "pkg-config:   $(pkg-config --version)"
+    echo "SDL include:  $(pkg-config --cflags-only-I sdl2)"
+    echo "SDL libs:     $(pkg-config --libs sdl2)"
+    echo
+fi
 
 CC="$CC" CXX="$CXX" cmake .. \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_ARCHITECTURES=x86_64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
     -DPC_ALLOW_64BIT=ON \
-    -DPC_CONSOLE=ON
+    -DPC_CONSOLE=ON 2>&1 | tee "$LOG_DIR/cmake-configure.log"
 
 # Keep memory use low for older Intel Macs with limited RAM.
-cmake --build . --parallel 1
+cmake --build . --parallel 1 2>&1 | tee "$LOG_DIR/cmake-build.log"
 
 mkdir -p "$BIN_DIR/rom" "$BIN_DIR/save" "$BIN_DIR/texture_pack"
 

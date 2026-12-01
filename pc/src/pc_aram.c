@@ -38,27 +38,29 @@ void ARFree(u32* addr) {
 }
 
 /* type 0 = MRAM→ARAM, type 1 = ARAM→MRAM. params are always (type, mram, aram). */
-void ARStartDMA(u32 type, u32 mram_addr, u32 aram_addr, u32 length) {
+void ARStartDMA(u32 type, ARQAddress mram_addr, u32 aram_addr, u32 length) {
     if (!aram_base) return;
 
     /* some code passes (aram_base + offset) instead of just the offset */
-    u32 base = (u32)(uintptr_t)aram_base;
-    if (aram_addr >= base && aram_addr < base + PC_ARAM_SIZE) {
-        aram_addr -= base;
+    uintptr_t aram_address = (uintptr_t)aram_addr;
+    uintptr_t aram_base_address = (uintptr_t)aram_base;
+    if (aram_address >= aram_base_address &&
+        aram_address < aram_base_address + PC_ARAM_SIZE) {
+        aram_addr = (u32)(aram_address - aram_base_address);
     }
 
     if (length > PC_ARAM_SIZE || aram_addr > PC_ARAM_SIZE - length) {
         /* OOB read: zero-fill dest so caller doesn't get garbage (cap 1MB) */
         if (type == 1 && mram_addr != 0 && length > 0 && length <= 0x100000) {
-            memset((void*)(uintptr_t)mram_addr, 0, length);
+            memset((void*)mram_addr, 0, length);
         }
         return;
     }
 
     if (type == 0) {
-        memcpy(aram_base + aram_addr, (void*)(uintptr_t)mram_addr, length);
+        memcpy(aram_base + aram_addr, (void*)mram_addr, length);
     } else {
-        memcpy((void*)(uintptr_t)mram_addr, aram_base + aram_addr, length);
+        memcpy((void*)mram_addr, aram_base + aram_addr, length);
     }
 }
 
@@ -68,14 +70,14 @@ BOOL ARCheckInit(void) { return aram_base != NULL; }
 /* ARQ - synchronous wrapper around ARStartDMA.
  * ARQPostRequest's source/dest order differs from ARStartDMA's, so we remap. */
 void ARQInit(void) {}
-void ARQPostRequest(void* req, u32 owner, u32 type, u32 prio,
-                    u32 source, u32 dest, u32 length, void* callback) {
+void ARQPostRequest(void* req, ARQAddress owner, u32 type, u32 prio,
+                    ARQAddress source, ARQAddress dest, u32 length, ARQCallback callback) {
     if (type == 0) {
         ARStartDMA(type, source, dest, length); /* source=mram, dest=aram */
     } else {
         ARStartDMA(type, dest, source, length); /* source=aram, dest=mram — swapped */
     }
-    if (callback) ((void (*)(u32))callback)((u32)(uintptr_t)req);
+    if (callback) callback((ARQAddress)req);
 }
 
 void ARQFlushQueue(void) {}

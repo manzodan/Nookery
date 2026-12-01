@@ -3452,7 +3452,7 @@ void emu64::dl_G_DL(void) {
     static char s[256];
     Gfx* gfx = this->gfx_p;
 
-    this->work_ptr = (void*)this->seg2k0(gfx->dma.addr);
+    this->work_ptr = (void*)this->seg2k0(_GBI_GET_POINTER(gfx));
 #ifdef TARGET_PC
     if (this->work_ptr == NULL) {
         return;
@@ -3546,7 +3546,7 @@ void emu64::dl_G_LOAD_UCODE() {
     }
 #endif
 
-    void* k0 = (void*)this->seg2k0(this->gfx.words.w1);
+    void* k0 = (void*)this->seg2k0(_GBI_GET_POINTER(&this->gfx));
     this->emu64_change_ucode(k0);
     this->load_ucode_calls++;
 }
@@ -3834,7 +3834,7 @@ void emu64::dl_G_LOADTLUT() {
         if (this->disable_polygons == false) {
             count = loadtlut_dol->count & 0x3FFF;
             tlut_name = loadtlut_dol->tlut_name;
-            tlut_addr = (void*)this->seg2k0(loadtlut_dol->tlut_addr);
+            tlut_addr = (void*)this->seg2k0(_GBI_GET_POINTER(loadtlut_dol));
 
             if (tlut_addr == this->tlut_addresses[tlut_name]) {
                 /* Translation: ### Same TLUT address */
@@ -4294,7 +4294,7 @@ void emu64::dl_G_SETTIMG() {
 #endif
 
     this->now_setimg.setimg2 = *setimg2;
-    this->now_setimg.setimg2.imgaddr = (u32)this->seg2k0(setimg2->imgaddr);
+    this->now_setimg.setimg2.imgaddr = (u32)(uintptr_t)this->seg2k0(_GBI_GET_POINTER(setimg2));
 }
 
 void emu64::dl_G_SETENVCOLOR() {
@@ -4478,7 +4478,7 @@ void emu64::dl_G_MTX() {
 
         if ((this->print_commands & EMU64_PRINTF3_FLAG) != 0) {
             EMU64_LOGF("%08x %08x %08x\n", gfx_copy.w1, this->seg2k0(gfx_copy.w1), this->seg2k0(gfx_copy.w1));
-            this->disp_matrix((MtxP)this->seg2k0(gfx_copy.w1));
+            this->disp_matrix((MtxP)this->seg2k0(_GBI_GET_POINTER(this->gfx_p)));
         }
     }
 
@@ -4487,7 +4487,7 @@ void emu64::dl_G_MTX() {
 
         Gmtx* mtx_gfx = (Gmtx*)this->gfx_p;
         Mtx_t* mtx =
-            (Mtx_t*)this->seg2k0(mtx_gfx->addr); /* Matrix is in N64 s16.16 format. (First 8 elements are s16 integer
+            (Mtx_t*)this->seg2k0(_GBI_GET_POINTER(mtx_gfx)); /* Matrix is in N64 s16.16 format. (First 8 elements are s16 integer
                                                     components, second 8 elements are s16 fractional components) */
 #ifdef TARGET_PC
         if (mtx == NULL) {
@@ -4626,13 +4626,13 @@ void emu64::dl_G_VTX() {
     if ((this->print_commands & EMU64_PRINTF_ENABLED_FLAG)) {
         EMU64_LOGF("gsSPVertex(%s, %d, %d),", this->segchk(this->gfx.dma.addr), n, v0);
         if ((this->print_commands & EMU64_PRINTF3_FLAG) != 0) {
-            this->work_ptr = (void*)this->seg2k0(this->gfx.dma.addr);
+            this->work_ptr = (void*)this->seg2k0(_GBI_GET_POINTER(&this->gfx));
             this->show_vtx((Vtx*)work_ptr, n, v0);
         }
     }
 
     if (this->disable_polygons == false) {
-        Vtx* vtx_p = (Vtx*)this->seg2k0(this->gfx.dma.addr);
+        Vtx* vtx_p = (Vtx*)this->seg2k0(_GBI_GET_POINTER(&this->gfx));
 #ifdef TARGET_PC
         if (vtx_p == NULL) {
             EMU64_TIMED_SEGMENT_END(spvertex_time);
@@ -5314,7 +5314,7 @@ void emu64::dl_G_CULLDL() {
 }
 
 void emu64::dl_G_BRANCH_Z() {
-    this->work_ptr = (void*)this->seg2k0(this->rdpHalf_1);
+    this->work_ptr = (void*)this->seg2k0(_GBI_GET_POINTER(&this->gfx));
     EMU64_WARNF("gsSPBranchLessZraw(%s, %d, 0x%08x),", this->segchk(this->rdpHalf_1), (this->gfx.words.w0 / 2) & 0x7FF,
                 this->gfx.words.w1);
 
