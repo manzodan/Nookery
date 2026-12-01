@@ -5,10 +5,18 @@ typedef signed   char          s8;
 typedef unsigned char          u8;
 typedef signed   short int     s16;
 typedef unsigned short int     u16;
+#ifdef TARGET_PC
+#include <stdint.h>
+typedef int32_t  s32;
+typedef uint32_t u32;
+typedef int64_t  s64;
+typedef uint64_t u64;
+#else
 typedef signed   long          s32;
 typedef unsigned long          u32;
 typedef signed   long long int s64;
 typedef unsigned long long int u64;
+#endif
 
 typedef float  f32;
 typedef double f64;
