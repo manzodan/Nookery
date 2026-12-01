@@ -1,5 +1,6 @@
 /* pc_aram.c - GC's 16MB auxiliary RAM, replaced with a malloc'd buffer */
 #include "pc_platform.h"
+#include "dolphin/ar.h"
 
 static u8* aram_base = NULL;
 static u32 aram_alloc_ptr = 0;
@@ -33,8 +34,9 @@ u32 ARAlloc(u32 size) {
     return addr;
 }
 
-void ARFree(u32* addr) {
+u32 ARFree(u32* addr) {
     (void)addr; /* bump allocator, no-op */
+    return 0;
 }
 
 /* type 0 = MRAM→ARAM, type 1 = ARAM→MRAM. params are always (type, mram, aram). */
@@ -70,7 +72,7 @@ BOOL ARCheckInit(void) { return aram_base != NULL; }
 /* ARQ - synchronous wrapper around ARStartDMA.
  * ARQPostRequest's source/dest order differs from ARStartDMA's, so we remap. */
 void ARQInit(void) {}
-void ARQPostRequest(void* req, ARQAddress owner, u32 type, u32 prio,
+void ARQPostRequest(ARQRequest* req, ARQAddress owner, u32 type, u32 prio,
                     ARQAddress source, ARQAddress dest, u32 length, ARQCallback callback) {
     if (type == 0) {
         ARStartDMA(type, source, dest, length); /* source=mram, dest=aram */
