@@ -35,6 +35,13 @@ void pc_legacy_gl_end_frame(void);
  * legacy_gl_gx.c, where the GX state lives. */
 void pc_gx_frame_diagnostics(char* buf, size_t len);
 
+/* One-line present-path summary for the black-screen diagnosis:
+ * which SDL renderer (if any) owns the window, whether the window was
+ * created with the OPENGL flag, whether our GL context is current on
+ * this thread, and the pending GL error. Implemented in legacy_gl.cpp,
+ * where the context lives. */
+void pc_legacy_gl_present_diagnostics(char* buf, size_t len);
+
 /* GX API entry used by the Aurora stubs below (defined in legacy_gl_gx.c). */
 void GXFlush(void);
 

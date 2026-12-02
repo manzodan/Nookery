@@ -507,7 +507,11 @@ void pc_gx_begin_frame(void) {
     glClearDepth(g_gx.clear_depth);
     /* BLACK-SCREEN CANARY (temporary, remove after diagnosis): force the
      * clear to magenta so a black screen proves the clear/swap path is
-     * broken rather than the draws. Original line kept below. */
+     * broken rather than the draws. The state is set too, so the stats
+     * line shows clear=1.00,0.00,1.00,1.00 and proves the canary binary
+     * is the one running. Original line kept below. */
+    g_gx.clear_color[0] = 1.0f; g_gx.clear_color[1] = 0.0f;
+    g_gx.clear_color[2] = 1.0f; g_gx.clear_color[3] = 1.0f;
     glClearColor(1.0f, 0.0f, 1.0f, 1.0f);
     /* glClearColor(g_gx.clear_color[0], g_gx.clear_color[1], g_gx.clear_color[2], g_gx.clear_color[3]); */
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);

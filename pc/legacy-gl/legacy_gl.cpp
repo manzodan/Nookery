@@ -116,6 +116,33 @@ void pc_legacy_gl_begin_frame(void) {
     legacy_gl_imgui_new_frame();
 }
 
+void pc_legacy_gl_present_diagnostics(char* buf, size_t len) {
+    /* Present-path state for the black-screen diagnosis (2026-12-02):
+     * the forced magenta clear and the RmlUi prelaunch menu are both
+     * invisible, so nothing the app draws ever reaches the screen. The
+     * SDL renderer Aurora creates on this window, the window's OPENGL
+     * flag, and whether our GL context is current on this thread are
+     * the remaining suspects. Called after the swap in the stats block. */
+    SDL_Window* window = aurora_get_window();
+    const char* renderer_name = "none";
+    if (window) {
+        SDL_Renderer* renderer = SDL_GetRenderer(window);
+        if (renderer) {
+            const char* name = SDL_GetRendererName(renderer);
+            renderer_name = name ? name : "?";
+        }
+    }
+    SDL_GLContext cur = SDL_GL_GetCurrentContext();
+    snprintf(buf, len,
+             "present: renderer=%s win_flags=0x%x opengl_flag=%d ctx_current=%d ctx_is_ours=%d cur_win_is_ours=%d gl_err=%d",
+             renderer_name,
+             window ? (unsigned)SDL_GetWindowFlags(window) : 0,
+             window ? (int)((SDL_GetWindowFlags(window) & SDL_WINDOW_OPENGL) != 0) : 0,
+             cur != nullptr, cur == s_gl_context,
+             window ? (int)(SDL_GL_GetCurrentWindow() == window) : 0,
+             (int)glGetError());
+}
+
 void pc_legacy_gl_end_frame(void) {
     /* RmlUi first, then the ImGui debug overlay on top, then present. */
     legacy_gl_rmlui_render_frame();

@@ -792,3 +792,40 @@ libxss-dev, libxxf86vm-dev, libxfixes-dev, libxrender-dev, libxtst-dev,
 libgl-dev, libglx-dev). Some are left in "unpacked" (unconfigured)
 dpkg state for missing deps — harmless for building, since only the
 header files matter.
+
+Correction from Danny (2026-12-02 18:19 EST): he has NEVER seen the
+prelaunch menu on any build — not just the game. That reframes the bug:
+it is not the game draws, it is presentation itself. Nothing the app
+draws ever reaches the screen, including the RmlUi menu (its own
+renderer, own shaders) and the forced magenta clear. The canary result
+is therefore "black", but note the canary's magenta was only in the
+glClearColor call — the stats line still reported the game's clear
+colour (0.20,0.30,0.56), so it could not prove the canary binary was
+running. The canary now also sets g_gx.clear_color to magenta, so the
+stats line shows clear=1.00,0.00,1.00,1.00 when the canary is live.
+
+Ruled out by reading SDL3's vendored source: Aurora's SDL_Renderer is
+created but never presented in the legacy-gl build (aurora::end_frame
+and imgui::render are all inside #ifdef AURORA_ENABLE_GX, which is
+off), so the renderer is NOT painting black over the GL content. The
+Cocoa GL path also looks right in source: Cocoa_GL_CreateContext does
+not require the SDL_WINDOW_OPENGL flag, setWindow: attaches the
+context to the window's plain (non-layer-backed) content view, and
+SwapWindow flushes the current context's buffer.
+
+Next diagnostic (pushed to the fork): the stats line now appends a
+present-path summary from `pc_legacy_gl_present_diagnostics()` (in
+legacy_gl.cpp, declared in legacy_gl.h): the SDL renderer's name (if
+any) on the window, the window flags (OPENGL bit), whether a GL
+context is current on this thread, whether it is ours, whether the
+current window is ours, and the pending GL error. Danny's side: pull,
+rebuild, run ~10s, send the new log.
+
+Linux build note (again): another VM replacement at ~18:17 wiped the
+-dev headers restored earlier. Reinstalled the same set from the local
+archive cache in one `dpkg -i` (libdbus-1-dev, xml-core, libxcursor-dev,
+libxi-dev, libxinerama-dev, libxkbcommon-x11-dev, libxrandr-dev,
+libxss-dev, libxxf86vm-dev, libxfixes-dev, libxrender-dev, libxtst-dev,
+libgl-dev, libglx-dev). Also fixed a compile error in the new code:
+this SDL version has no SDL_RendererInfo/SDL_GetRendererInfo — the
+renderer name comes from SDL_GetRendererName().

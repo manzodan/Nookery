@@ -179,12 +179,14 @@ void ac_aurora_end_frame() {
                 const double secs = (double)(now_ms - s_stat_start_ms) / 1000.0;
                 char gl_state[256];
                 pc_gx_frame_diagnostics(gl_state, sizeof(gl_state));
-                FrameLog.info("legacy-gl frame stats: {:.1f} FPS, draw calls {}, emu64 cmds {}, triangles {}, vertices {}, display lists {}, cull visible/rejected {}/{}; {}",
+                char present_state[256];
+                pc_legacy_gl_present_diagnostics(present_state, sizeof(present_state));
+                FrameLog.info("legacy-gl frame stats: {:.1f} FPS, draw calls {}, emu64 cmds {}, triangles {}, vertices {}, display lists {}, cull visible/rejected {}/{}; {}; {}",
                               secs > 0.0 ? (double)s_stat_frames / secs : 0.0,
                               pc_gx_draw_call_count, pc_emu64_frame_cmds,
                               pc_emu64_frame_tri_cmds, pc_emu64_frame_vtx_cmds,
                               pc_emu64_frame_dl_cmds, pc_emu64_frame_cull_visible,
-                              pc_emu64_frame_cull_rejected, gl_state);
+                              pc_emu64_frame_cull_rejected, gl_state, present_state);
                 s_stat_frames = 0;
                 s_stat_start_ms = now_ms;
             }
