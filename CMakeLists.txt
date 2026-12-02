@@ -675,6 +675,11 @@ if (NOOKERY_RENDERER STREQUAL "legacy-gl")
         set(LEGACY_GL_SHADER_DEST "$<TARGET_FILE_DIR:acgc>/shaders")
     endif ()
     add_custom_command(TARGET acgc POST_BUILD
+        # Remove the stale copy left by the pre-fix rule, which put the
+        # shaders in Contents/MacOS/shaders: copy_directory never cleans
+        # the old location, and codesign fails on the leftover .vert
+        # files even after the destination moved to Resources.
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:acgc>/shaders"
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${PC_ROOT}/legacy-gl/shaders" "${LEGACY_GL_SHADER_DEST}"
         COMMENT "Copying legacy-gl shaders"

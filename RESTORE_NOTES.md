@@ -707,5 +707,15 @@ Fix (commit on `legacy-gl-restore`, pushed to the fork as a snapshot):
   configure, rebuild (incremental — only the TEV file relinks, minutes
   not hours), then run. The macOS codesign step itself is only verifiable
   on his Mac.
+- Follow-up (same day): the rebuild STILL failed at codesign on the same
+  file. The log proved the fix was live — the copy now went to
+  `Contents/Resources/shaders` and the TEV file had recompiled — but the
+  stale `Contents/MacOS/shaders/` directory from the first build was
+  still in the bundle, and copy_directory never removes the old location.
+  Immediate fix on his Mac: `rm -rf
+  build/relwithdebinfo/bin/Nookery.app/Contents/MacOS/shaders`, then
+  re-run the build. Repo fix (same commit as this note): the shader
+  post-build step now `rm -rf`s `$<TARGET_FILE_DIR:acgc>/shaders` before
+  copying, so the stale directory can never survive a rebuild.
 - macOS build — blocked (no macOS host).
 - Gameplay test — blocked (no GAFE01 disc image).
