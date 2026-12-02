@@ -821,6 +821,36 @@ context is current on this thread, whether it is ours, whether the
 current window is ours, and the pending GL error. Danny's side: pull,
 rebuild, run ~10s, send the new log.
 
+Present-diagnostics result (Danny's run, 2026-12-02 ~18:31 EST):
+`present: renderer=opengl win_flags=0x2222 (later 0x2022 — window lost
+focus) opengl_flag=1 ctx_current=1 ctx_is_ours=1 cur_win_is_ours=1
+gl_err=1286` on every sample, 60 FPS, 165–289 triangles. The headline
+is `gl_err=1286` = GL_INVALID_FRAMEBUFFER_OPERATION: every GL operation
+that touches the framebuffer (clear, draws, RmlUi) is being rejected
+because a framebuffer is incomplete — that is why nothing ever shows.
+The rest of the line exonerates the context and window: the OPENGL
+flag IS set (SDL's renderer creation sets it), and our GL context is
+current on the right window. Also learned from Danny: the window is a
+normal window with a title bar (1366x768, not fullscreen); double-click
+from Finder shows the black window with no sound (the invisible menu
+is waiting for a disc selection he cannot see); launching from the CLI
+with the CISO path boots the game with sound. Caveat on 1286:
+PC_GL_CHECK is a no-op unless PC_GL_DEBUG is defined, so the error
+flag is never cleared mid-frame — but 1286 in every sample across
+thousands of frames means it is generated repeatedly, i.e. per frame,
+and the per-frame framebuffer operations all target the default
+framebuffer. One more caveat, noted in the reply: the canary's magenta
+clear colour is overwritten every frame by the game's GXSetCopyClear,
+so the stats line cannot prove the canary binary is live from
+clear=1.00,0.00,1.00,1.00 — the canary result stands on the black
+screen despite the magenta clear call. Next diagnostic (building,
+Linux-verified): `pc_gx_frame_diagnostics()` now also logs
+`fb_status=0x%04X` from glCheckFramebufferStatus(GL_FRAMEBUFFER):
+0x8CD5 = complete, 0x8219 = the default framebuffer does not exist
+(no drawable), anything else = the bound framebuffer is incomplete
+for that reason. That one number settles whether the default
+framebuffer itself is broken.
+
 Linux build note (again): another VM replacement at ~18:17 wiped the
 -dev headers restored earlier. Reinstalled the same set from the local
 archive cache in one `dpkg -i` (libdbus-1-dev, xml-core, libxcursor-dev,

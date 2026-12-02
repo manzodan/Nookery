@@ -472,12 +472,21 @@ void pc_gx_frame_diagnostics(char* buf, size_t len) {
     glGetIntegerv(GL_VIEWPORT, vp);
     glGetIntegerv(GL_SCISSOR_BOX, sc);
     scissor_test = glIsEnabled(GL_SCISSOR_TEST);
+    /* gl_err 1286 (GL_INVALID_FRAMEBUFFER_OPERATION) has shown up in
+     * every stats sample, and PC_GL_CHECK is a no-op unless PC_GL_DEBUG
+     * is defined, so the flag is never cleared mid-frame. 1286 means a
+     * framebuffer operation ran against an incomplete framebuffer. The
+     * status below says which: 0x8CD5 = complete, 0x8219 = the default
+     * framebuffer does not exist (no drawable), anything else = the
+     * bound framebuffer is incomplete for that reason. */
+    GLenum fb_status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     snprintf(buf, len,
-             "gl: fbo=%d offscreen=%d vp=%d,%d,%dx%d scissor=%d,%d,%dx%d scissor_test=%d clear=%.2f,%.2f,%.2f,%.2f",
+             "gl: fbo=%d offscreen=%d vp=%d,%d,%dx%d scissor=%d,%d,%dx%d scissor_test=%d clear=%.2f,%.2f,%.2f,%.2f fb_status=0x%04X",
              (int)fbo, s_offscreen_active, vp[0], vp[1], vp[2], vp[3],
              sc[0], sc[1], sc[2], sc[3], (int)scissor_test,
              g_gx.clear_color[0], g_gx.clear_color[1],
-             g_gx.clear_color[2], g_gx.clear_color[3]);
+             g_gx.clear_color[2], g_gx.clear_color[3],
+             (unsigned)fb_status);
 }
 
 void pc_gx_begin_frame(void) {
