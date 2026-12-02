@@ -13,6 +13,40 @@ static GLushort quad_index_buf[(PC_GX_MAX_VERTS / 4) * 6];
 #include <dolphin/gx/GXEnum.h>
 
 /* Can't include GXTev.h — it uses enum types while we use u32 */
+
+/* GX render mode objects. In origin/legacy-v0.9.3 these were defined in
+ * pc/src/pc_misc.c as zeroed u8[64] arrays — the legacy renderer ignores
+ * the render mode and sizes the framebuffer from the window. They are
+ * defined the same way here: the strict Aurora header
+ * (dolphin/gx/GXFrameBuffer.h) cannot be included — this file defines
+ * several GX functions with loose signatures (void* instead of typed
+ * pointers) that conflict with it, the same reason it can't include
+ * GXTev.h. The game only takes these objects' addresses
+ * (emu64_init2(&GXNtsc480IntDf), JFWSystem, JUTException, jsyswrap),
+ * and 64 bytes covers sizeof(GXRenderModeObj) (= 60) with padding. */
+u8 GXNtsc240Ds[64] = {0};
+u8 GXNtsc240DsAa[64] = {0};
+u8 GXNtsc240Int[64] = {0};
+u8 GXNtsc240IntAa[64] = {0};
+u8 GXNtsc480IntDf[64] = {0};
+u8 GXNtsc480Int[64] = {0};
+u8 GXNtsc480IntAa[64] = {0};
+u8 GXNtsc480Prog[64] = {0};
+u8 GXNtsc480ProgAa[64] = {0};
+u8 GXMpal240Ds[64] = {0};
+u8 GXMpal240DsAa[64] = {0};
+u8 GXMpal240Int[64] = {0};
+u8 GXMpal240IntAa[64] = {0};
+u8 GXMpal480IntDf[64] = {0};
+u8 GXMpal480Int[64] = {0};
+u8 GXMpal480IntAa[64] = {0};
+u8 GXPal264Ds[64] = {0};
+u8 GXPal264DsAa[64] = {0};
+u8 GXPal264Int[64] = {0};
+u8 GXPal264IntAa[64] = {0};
+u8 GXPal528IntDf[64] = {0};
+u8 GXPal528Int[64] = {0};
+u8 GXPal528IntAa[64] = {0};
 void GXSetTevColorIn(u32 stage, u32 a, u32 b, u32 c, u32 d);
 void GXSetTevAlphaIn(u32 stage, u32 a, u32 b, u32 c, u32 d);
 void GXSetTevColorOp(u32 stage, u32 op, u32 bias, u32 scale, GXBool clamp, u32 out_reg);
@@ -120,6 +154,60 @@ void pc_gx_efb_capture_cleanup(void) {
             glDeleteTextures(1, &s_efb_captures[i].gl_tex);
     }
     s_efb_capture_count = 0;
+}
+
+/* Drop the EFB capture entry for one dest pointer, deleting its GL
+ * texture. Backs GXDestroyCopyTex (mouse cursor capture, which re-captures
+ * into a resized buffer). */
+void pc_gx_efb_capture_destroy(uintptr_t dest_ptr) {
+    for (int i = 0; i < s_efb_capture_count; i++) {
+        if (s_efb_captures[i].dest_ptr == dest_ptr) {
+            if (s_efb_captures[i].gl_tex)
+                glDeleteTextures(1, &s_efb_captures[i].gl_tex);
+            memmove(&s_efb_captures[i], &s_efb_captures[i + 1],
+                    (size_t)(s_efb_capture_count - i - 1) * sizeof(s_efb_captures[0]));
+            s_efb_capture_count--;
+            return;
+        }
+    }
+}
+
+/* Offscreen framebuffer (mouse cursor capture). Mirrors Aurora's
+ * GXCreateFrameBuffer/GXRestoreFrameBuffer: while active, rendering goes
+ * into a w x h FBO instead of the window, and logical GX coordinates map
+ * 1:1 onto it (Aurora's logical_fb_size() returns the render target size
+ * when offscreen, so viewport/scissor/copy-tex scaling is identity).
+ * The FBO is cached and reused while the size matches. */
+static GLuint s_offscreen_fbo = 0;
+static GLuint s_offscreen_color = 0;
+static GLuint s_offscreen_depth = 0;
+static int s_offscreen_w = 0;
+static int s_offscreen_h = 0;
+static int s_offscreen_active = 0;
+
+/* Current draw target: GL pixel size + the logical FB size GX coords map
+ * from. Main framebuffer: window size <- 640x480 EFB coords. Offscreen:
+ * FBO size <- FBO-size logical coords (scale 1). */
+static void pc_gx_target_size(int* gl_w, int* gl_h, int* logical_w, int* logical_h) {
+    if (s_offscreen_active) {
+        *gl_w = s_offscreen_w; *gl_h = s_offscreen_h;
+        *logical_w = s_offscreen_w; *logical_h = s_offscreen_h;
+    } else {
+        *gl_w = g_pc_window_w; *gl_h = g_pc_window_h;
+        *logical_w = PC_GC_WIDTH; *logical_h = PC_GC_HEIGHT;
+    }
+}
+
+static void pc_gx_offscreen_delete(void) {
+    if (s_offscreen_fbo) glDeleteFramebuffers(1, &s_offscreen_fbo);
+    if (s_offscreen_color) glDeleteTextures(1, &s_offscreen_color);
+    if (s_offscreen_depth) glDeleteRenderbuffers(1, &s_offscreen_depth);
+    s_offscreen_fbo = 0;
+    s_offscreen_color = 0;
+    s_offscreen_depth = 0;
+    s_offscreen_w = 0;
+    s_offscreen_h = 0;
+    s_offscreen_active = 0;
 }
 #endif
 
@@ -278,14 +366,6 @@ void pc_gx_flush_if_begin_complete(void) {
     pc_gx_commit_pending_and_flush();
 }
 
-int pc_emu64_frame_cmds = 0;
-int pc_emu64_frame_noop_cmds = 0;
-int pc_emu64_frame_tri_cmds = 0;
-int pc_emu64_frame_vtx_cmds = 0;
-int pc_emu64_frame_dl_cmds = 0;
-int pc_emu64_frame_cull_visible = 0;
-int pc_emu64_frame_cull_rejected = 0;
-
 void pc_gx_init(void) {
     memset(&g_gx, 0, sizeof(g_gx));
 
@@ -433,6 +513,12 @@ void pc_gx_shutdown(void) {
     pc_gx_efb_capture_cleanup();
 #endif
 
+    if (g_gx.indexed_indices) {
+        free(g_gx.indexed_indices);
+        g_gx.indexed_indices = NULL;
+    }
+    pc_gx_offscreen_delete();
+
     if (g_gx.ebo) glDeleteBuffers(1, &g_gx.ebo);
     if (g_gx.vbo) glDeleteBuffers(1, &g_gx.vbo);
     if (g_gx.vao) glDeleteVertexArrays(1, &g_gx.vao);
@@ -442,6 +528,15 @@ void pc_gx_shutdown(void) {
 void GXBegin(u32 primitive, u32 vtxfmt, u16 nverts) {
     /* Auto-flush previous batch if GXEnd was omitted (normal on real HW) */
     pc_gx_commit_pending_and_flush();
+
+    /* A previous GXBeginIndexed batch that never flushed (0 verts) leaves
+     * stale index state; a direct begin starts clean. */
+    if (g_gx.indexed_indices) {
+        free(g_gx.indexed_indices);
+        g_gx.indexed_indices = NULL;
+    }
+    g_gx.indexed = 0;
+    g_gx.indexed_index_count = 0;
 
     if (g_gx.pending_verts > 0 && g_gx.pending_verts + (int)nverts > PC_GX_MAX_VERTS)
         pc_gx_draw_pending();
@@ -461,6 +556,59 @@ void GXBegin(u32 primitive, u32 vtxfmt, u16 nverts) {
 
 void GXEnd(void) {
     pc_gx_commit_pending_and_flush();
+}
+
+/* Indexed triangles over the submitted unique vertices — emu64's
+ * preprocessed-geometry path (pc_draw_preprocessed_geometry). Aurora's
+ * GXVert.cpp writes GX_AURORA_DRAW_INDEXED with GX_TRIANGLES; here the
+ * batch is drawn with glDrawElements. The index list is copied: the
+ * caller's geometry-cache entry could be evicted between Begin and the
+ * deferred flush. Indices are 0-based within this batch, so they still
+ * match after pc_gx_draw_pending() shifts the batch's verts down to the
+ * buffer start. */
+void GXBeginIndexed(GXVtxFmt vtxfmt, u16 nverts, const u16* indices, u32 nindices) {
+    pc_gx_commit_pending_and_flush();
+
+    /* Defensive: a previous indexed batch that never flushed (0 verts) */
+    if (g_gx.indexed_indices) {
+        free(g_gx.indexed_indices);
+        g_gx.indexed_indices = NULL;
+        g_gx.indexed = 0;
+        g_gx.indexed_index_count = 0;
+    }
+
+    if (indices == NULL || nindices == 0 || nverts == 0) {
+        /* Degenerate batch: behave like an empty direct begin. */
+        GXBegin(GX_TRIANGLES, (u32)vtxfmt, 0);
+        return;
+    }
+
+    if (g_gx.pending_verts > 0 && g_gx.pending_verts + (int)nverts > PC_GX_MAX_VERTS)
+        pc_gx_draw_pending();
+
+    g_gx.current_primitive = GX_TRIANGLES;
+    g_gx.current_vtxfmt = vtxfmt;
+    g_gx.expected_vertex_count = nverts;
+    g_gx.current_vertex_idx = g_gx.pending_verts;
+    g_gx.in_begin = 1;
+    g_gx.vertex_pending = 0;
+    memset(&g_gx.current_vertex, 0, sizeof(PCGXVertex));
+    g_gx.current_vertex.color0[0] = 255;
+    g_gx.current_vertex.color0[1] = 255;
+    g_gx.current_vertex.color0[2] = 255;
+    g_gx.current_vertex.color0[3] = 255;
+
+    g_gx.indexed = 1;
+    g_gx.indexed_index_count = nindices;
+    g_gx.indexed_indices = (u16*)malloc((size_t)nindices * sizeof(u16));
+    if (g_gx.indexed_indices)
+        memcpy(g_gx.indexed_indices, indices, (size_t)nindices * sizeof(u16));
+    else {
+        /* Allocation failure: fall back to a direct (non-indexed) batch
+         * rather than crashing; the draw will be wrong, not fatal. */
+        g_gx.indexed = 0;
+        g_gx.indexed_index_count = 0;
+    }
 }
 
 void GXPosition3f32(f32 x, f32 y, f32 z) {
@@ -745,8 +893,11 @@ void pc_gx_flush_vertices(void) {
     PCGXShaderVariant* var = pc_gx_tev_get_variant();
     GLuint shader = var->prog;
     int prim = g_gx.current_primitive;
-    /* Strips/fans would join across batches */
-    int deferrable = (prim == GX_TRIANGLES || prim == GX_QUADS);
+    /* Strips/fans would join across batches. Indexed batches (GXBeginIndexed)
+     * are never deferrable: they draw through the caller-supplied index
+     * list, not the static quad index buffer, so they can never merge into
+     * the pending direct run. */
+    int deferrable = !g_gx.indexed && (prim == GX_TRIANGLES || prim == GX_QUADS);
 
     /* Same GL state as the deferred run: absorb the verts, no GL work */
     if (g_gx.pending_verts > 0 && g_gx.dirty == 0 && deferrable &&
@@ -1154,7 +1305,24 @@ void pc_gx_flush_vertices(void) {
     pc_gx_buffer_data_profiled(GL_ARRAY_BUFFER, count * sizeof(PCGXVertex), g_gx.vertex_buffer, GL_STREAM_DRAW);
 
     Uint64 draw_start = pc_profiler_begin_timer();
-    if (prim == GX_QUADS) {
+    if (g_gx.indexed) {
+        /* Indexed batch (GXBeginIndexed): draw the submitted vertices
+         * through the caller-supplied index list, then restore the EBO
+         * to the static quad index buffer for later QUADS draws. */
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g_gx.ebo);
+        pc_gx_buffer_data_profiled(GL_ELEMENT_ARRAY_BUFFER,
+                                   (GLsizeiptr)g_gx.indexed_index_count * sizeof(u16),
+                                   g_gx.indexed_indices, GL_STREAM_DRAW);
+        glDrawElements(GL_TRIANGLES, (GLsizei)g_gx.indexed_index_count, GL_UNSIGNED_SHORT, 0);
+        pc_profiler_add_count_draw(count, (int)g_gx.indexed_index_count);
+        PC_GL_CHECK("glDrawElements");
+        pc_gx_buffer_data_profiled(GL_ELEMENT_ARRAY_BUFFER, sizeof(quad_index_buf),
+                                   quad_index_buf, GL_STATIC_DRAW);
+        free(g_gx.indexed_indices);
+        g_gx.indexed_indices = NULL;
+        g_gx.indexed = 0;
+        g_gx.indexed_index_count = 0;
+    } else if (prim == GX_QUADS) {
         int num_quads = count / 4;
         int num_indices = num_quads * 6;
         glDrawElements(GL_TRIANGLES, num_indices, GL_UNSIGNED_SHORT, 0);
@@ -1331,13 +1499,16 @@ void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
     g_gx.viewport[5] = farz;
 #ifdef PC_ENHANCEMENTS
     {
-        float sx = (float)g_pc_window_w / (float)PC_GC_WIDTH;
-        float sy = (float)g_pc_window_h / (float)PC_GC_HEIGHT;
+        int target_w, target_h, logical_w, logical_h;
+        pc_gx_target_size(&target_w, &target_h, &logical_w, &logical_h);
+        float sx = (float)target_w / (float)logical_w;
+        float sy = (float)target_h / (float)logical_h;
         float adj_left = left;
         float adj_wd = wd;
 
-        /* UI mode: remap sub-viewports to match aspect-corrected content */
-        if (g_pc_widescreen_stretch == 2 && g_aspect_active) {
+        /* UI mode: remap sub-viewports to match aspect-corrected content.
+         * Offscreen targets map 1:1, so no aspect remap while one is bound. */
+        if (!s_offscreen_active && g_pc_widescreen_stretch == 2 && g_aspect_active) {
             int is_full = (left < 1.0f && top < 1.0f &&
                            wd > (float)(PC_GC_WIDTH - 1) &&
                            ht > (float)(PC_GC_HEIGHT - 1));
@@ -1350,7 +1521,7 @@ void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
         gl_x = (int)(adj_left * sx);
         gl_w = (int)(adj_wd * sx);
         gl_h = (int)(ht * sy);
-        gl_y = g_pc_window_h - (int)(top * sy) - gl_h;
+        gl_y = target_h - (int)(top * sy) - gl_h;
     }
 #else
     /* GX is Y-down, GL is Y-up */
@@ -1390,12 +1561,14 @@ void GXSetScissor(u32 left, u32 top, u32 wd, u32 ht) {
     g_gx.scissor[3] = ht;
 #ifdef PC_ENHANCEMENTS
     {
-        float sx = (float)g_pc_window_w / (float)PC_GC_WIDTH;
-        float sy = (float)g_pc_window_h / (float)PC_GC_HEIGHT;
+        int target_w, target_h, logical_w, logical_h;
+        pc_gx_target_size(&target_w, &target_h, &logical_w, &logical_h);
+        float sx = (float)target_w / (float)logical_w;
+        float sy = (float)target_h / (float)logical_h;
         gl_x = (int)(left * sx);
         gl_w = (int)(wd * sx);
         gl_h = (int)(ht * sy);
-        gl_y = g_pc_window_h - (int)(top * sy) - gl_h;
+        gl_y = target_h - (int)(top * sy) - gl_h;
     }
 #else
     /* GX is Y-down, GL is Y-up */
@@ -2052,10 +2225,14 @@ static void pc_gx_copy_tex_execute_impl(void* dest, GXBool clear) {
     if (out_wd <= 0 || out_ht <= 0) return;
     if (out_wd > 4096 || out_ht > 4096) return;
 
+    /* Readback target: main framebuffer (logical coords scaled to the
+     * window) or the offscreen FBO (logical coords map 1:1 onto it). */
+    int target_w, target_h, logical_w, logical_h;
+    pc_gx_target_size(&target_w, &target_h, &logical_w, &logical_h);
 #ifdef PC_ENHANCEMENTS
-    /* Scale readback coordinates from GC coords to window resolution */
-    float sx = (float)g_pc_window_w / (float)PC_GC_WIDTH;
-    float sy = (float)g_pc_window_h / (float)PC_GC_HEIGHT;
+    /* Scale readback coordinates from logical coords to target pixels */
+    float sx = (float)target_w / (float)logical_w;
+    float sy = (float)target_h / (float)logical_h;
     int read_left = (int)(g_gx.tex_copy_src[0] * sx);
     int read_top  = (int)(g_gx.tex_copy_src[1] * sy);
     int read_wd   = (int)(out_wd * sx);
@@ -2069,11 +2246,11 @@ static void pc_gx_copy_tex_execute_impl(void* dest, GXBool clear) {
 
     if (read_left < 0) { read_wd += read_left; read_left = 0; }
     if (read_top < 0)  { read_ht += read_top;  read_top = 0; }
-    if (read_left + read_wd > g_pc_window_w) read_wd = g_pc_window_w - read_left;
-    if (read_top + read_ht > g_pc_window_h)  read_ht = g_pc_window_h - read_top;
+    if (read_left + read_wd > target_w) read_wd = target_w - read_left;
+    if (read_top + read_ht > target_h)  read_ht = target_h - read_top;
     if (read_wd <= 0 || read_ht <= 0) return;
 
-    int gl_y = g_pc_window_h - (read_top + read_ht);
+    int gl_y = target_h - (read_top + read_ht);
     if (gl_y < 0) return;
 
     size_t rgba_size = (size_t)read_wd * (size_t)read_ht * 4;
@@ -2194,6 +2371,86 @@ void GXCopyTex(void* dest, GXBool clear) {
     }
 
     pc_gx_copy_tex_execute(dest, clear);
+}
+
+/* Mouse cursor capture target. Mirrors Aurora's GXCreateFrameBuffer
+ * (GX_AURORA_BEGIN_OFFSCREEN): begins offscreen rendering into a
+ * w x h target, cleared to transparent with depth cleared — the same as
+ * Aurora's offscreen pass (clear = true, clearValue (0,0,0,0),
+ * clearDepth = true). The target is cached and reused while the size
+ * matches; the game sets its own viewport/scissor for the capture draw
+ * (m_hand_ovl.c sets a scissor of texture_size and a VIEW_SIZE
+ * viewport, which map 1:1 onto the FBO while it is bound). */
+void GXCreateFrameBuffer(u32 width, u32 height) {
+    if (width == 0 || height == 0) return;
+
+    pc_gx_draw_pending(); /* flush main-framebuffer work before switching targets */
+
+    if (s_offscreen_fbo != 0 && ((u32)s_offscreen_w != width || (u32)s_offscreen_h != height))
+        pc_gx_offscreen_delete();
+
+    if (s_offscreen_fbo == 0) {
+        glGenFramebuffers(1, &s_offscreen_fbo);
+        glGenTextures(1, &s_offscreen_color);
+        glGenRenderbuffers(1, &s_offscreen_depth);
+        glBindFramebuffer(GL_FRAMEBUFFER, s_offscreen_fbo);
+        glBindTexture(GL_TEXTURE_2D, s_offscreen_color);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)width, (GLsizei)height, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                               s_offscreen_color, 0);
+        glBindRenderbuffer(GL_RENDERBUFFER, s_offscreen_depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24,
+                              (GLsizei)width, (GLsizei)height);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                  GL_RENDERBUFFER, s_offscreen_depth);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            /* Fall back to the main framebuffer rather than rendering
+             * into a broken target. */
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            pc_gx_offscreen_delete();
+            return;
+        }
+        s_offscreen_w = (int)width;
+        s_offscreen_h = (int)height;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, s_offscreen_fbo);
+    glViewport(0, 0, (GLsizei)width, (GLsizei)height);
+    pc_gx_viewport_state_invalidate();
+    /* Transparent clear, like Aurora's offscreen pass. Note this changes
+     * GL clear-color state; pc_gx_begin_frame re-sets it from
+     * g_gx.clear_color for the main framebuffer. */
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    s_offscreen_active = 1;
+}
+
+/* Mirrors Aurora's GXRestoreFrameBuffer (GX_AURORA_END_OFFSCREEN): back to
+ * the window framebuffer. The game's next GXSetViewport/GXSetScissor
+ * calls re-apply viewport/scissor for the main framebuffer; the cached
+ * GL viewport/scissor state is invalidated so they are not skipped. */
+void GXRestoreFrameBuffer(void) {
+    if (!s_offscreen_active) return;
+    pc_gx_draw_pending(); /* flush offscreen work before switching targets */
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, g_pc_window_w, g_pc_window_h);
+    pc_gx_viewport_state_invalidate();
+    s_offscreen_active = 0;
+}
+
+/* Mirrors Aurora's GXDestroyCopyTex (GX_AURORA_DESTROY_COPY_TEX): drop the
+ * EFB capture entry for this dest pointer so its GL texture is freed.
+ * The mouse cursor path calls this when it re-captures into a resized
+ * buffer; without it the old texture would leak (up to the 4-entry
+ * capture cache, which would evict it eventually — this frees it now). */
+void GXDestroyCopyTex(void* dest) {
+    if (!dest) return;
+    pc_gx_efb_capture_destroy((uintptr_t)dest);
 }
 void GXSetCopyClamp(u32 clamp) { (void)clamp; }
 

@@ -131,6 +131,14 @@ typedef struct {
     /* Deferred draw stuff*/
     int pending_verts;
     int pending_prim;
+    /* Indexed draw (GXBeginIndexed): this batch is drawn with
+     * glDrawElements through indexed_indices (caller-supplied list,
+     * copied at Begin). Non-deferrable: the EBO differs from the
+     * static quad index buffer, so the batch can never merge into the
+     * pending direct run. */
+    int indexed;
+    u32 indexed_index_count;
+    u16* indexed_indices;
 
     /* Vertex descriptor */
     int vtx_desc[PC_GX_MAX_ATTR];
@@ -358,6 +366,7 @@ void   pc_gx_texture_cache_invalidate(void);
 void   pc_gx_efb_capture_store(uintptr_t dest_ptr, GLuint gl_tex);
 GLuint pc_gx_efb_capture_find(uintptr_t data_ptr);
 void   pc_gx_efb_capture_cleanup(void);
+void   pc_gx_efb_capture_destroy(uintptr_t dest_ptr);
 #endif
 
 #ifdef __cplusplus

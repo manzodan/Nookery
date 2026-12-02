@@ -203,7 +203,12 @@ Deliberately NOT ported (with reasons):
   during Stage 4.
 
 
-## Stage 4 — verify (BLOCKED — see below)
+## Stage 4 — verify (BLOCKED — see below; blocker resolved in Stage 5)
+
+> **Update (Stage 5):** the RmlUi configure blocker below is RESOLVED —
+> the legacy-gl configure now succeeds (see Stage 5). The Stage 4
+> "BLOCKED" label is kept for the record; the remaining Stage 4 work
+> (legacy-gl link + aurora regression check) moved to Stage 5.
 
 Build commands used:
 - `cmake --preset relwithdebinfo -DNOOKERY_RENDERER=legacy-gl`
@@ -290,6 +295,363 @@ Candidate paths forward (decision needed — not attempted here):
    WebGPU surface and the GL context would then share one SDL window.
 
 
+## Stage 5 — GL RmlUi + ImGui backends for the legacy build (done — path 1 chosen 2026-12-01)
+
+Danny chose candidate path 1 from Stage 4 ("I would go with your
+recommendations" — the recommendation was path 1, a real GL RmlUi backend,
+since he asked for a complete app).
+
+### API surface mapped (verified from source)
+- Public `aurora::rmlui` API (`extern/aurora/include/aurora/rmlui.hpp`,
+  guarded by `#ifdef AURORA_ENABLE_RMLUI`): `get_context()`,
+  `is_initialized()`, `set_input_type()`, `set_input_layer()`,
+  `set_ui_scale()`, `get_ui_scale()`, `set_glass_light_dir(float x, float y)`,
+  `process_input(const input::InputEvent&)`,
+  `register_texture_provider()` / `unregister_texture_provider()`, plus
+  `TouchStartEvent`/`TouchMoveEvent`/`TouchEndEvent`/`TouchCancelEvent`
+  constants and the `RuntimeTexture` struct / `TextureProvider` type.
+  Internal `lib/rmlui.hpp` (WebGPU-specific) adds `initialize(...)`,
+  `handle_window_event(...)`, `record_frame(...)`, `shutdown()`.
+- Game/Borealis callers of the public API: `pc/src/ui/ui.cpp`
+  (`get_context`, `is_initialized`), `pc/src/ui/touch_controls.cpp` and
+  `touch_controls_editor.cpp` (Touch*Event constants),
+  `extern/borealis/src/ui/ui.cpp` (`is_initialized`, `get_context`,
+  `set_ui_scale`), `extern/borealis/src/ui/input.cpp` (`process_input`,
+  `set_input_layer`, `get_context`),
+  `extern/borealis/src/ui/string_button.cpp` (`set_input_type`),
+  `extern/borealis/src/ui/document.cpp` (`get_context`).
+- ImGui: nothing in `pc/` or borealis calls `aurora::imgui::*`;
+  `aurora_imgui_add_texture` has **no callers** in `pc/src`. Only
+  `pc/src/aurora_debug.cpp` uses `ImGui::` directly (F3 debug overlay,
+  `ac_debug_imgui_init` is the `imGuiInitCallback`, declared in
+  `pc/include/aurora_debug.h`). So the legacy build does NOT need the
+  `aurora::imgui` namespace — only the Dear ImGui library itself, stock
+  SDL3/OpenGL3 backends, and a call to `ac_debug_imgui_init`.
+- `borealis_ui` also uses Dear ImGui directly:
+  `extern/borealis/src/ui/menu_bar.cpp:10` includes `<imgui.h>`.
+- Aurora's `aurora_begin_frame()` / `aurora_end_frame()` are **no-ops
+  returning true** without GX, so the prelaunch loop in `run_prelaunch()`
+  never presented in the legacy build either — it calls
+  `aurora_end_frame()` directly, not `ac_aurora_end_frame()`.
+- `acgc::ui::update()` (`pc/src/ui/ui.cpp:128`) only updates documents
+  via `borealis::ui::update()` — it does NOT call `context->Update()` or
+  render; so RmlUi context update/render and ImGui render must happen
+  in/around `pc_legacy_gl_end_frame()` before the swap.
+
+### Backend design (new files in `pc/legacy-gl/`, legacy-gl build only)
+- `legacy_gl_rmlui.hpp` / `legacy_gl_rmlui.cpp` — implements the public
+  `aurora::rmlui` API on RmlUi's stock `RenderInterface_GL3` +
+  `SystemInterface_SDL`. `RenderInterface_GL` subclasses
+  `RenderInterface_GL3` and overrides `LoadTexture` (runtime texture
+  providers first, else PNG via `SDL_LoadPNG_IO` + premultiply-alpha, the
+  same approach as Aurora's WebGPU `LoadTexture`; no SDL_image needed —
+  only PNG is used by the UI, the prelaunch logo).
+  `SystemInterface_GL` subclasses `SystemInterface_SDL`, overrides
+  `LogMessage` (stderr), `ActivateKeyboard`/`DeactivateKeyboard` (via
+  `aurora::input::TextInputSession`), adds `SetInputType`/`SetInputLayer`.
+  Input handling is adapted from Aurora's `lib/rmlui.cpp` (16 tracked
+  touches, mouse capture, key modifiers, scroll, cancel paths) with a GL
+  coordinate mapping: content covers the whole framebuffer, window coords
+  scale linearly (`content = window * fb/width`). `set_glass_light_dir`
+  stores the direction only (stock GL3 has no "glass" filter shader; no
+  current document uses it — the filter is still registered for parity).
+  `legacy_gl_rmlui_render_frame()`: sync metrics → `SetViewport` →
+  `context->Update()` → `BeginFrame()` → `Render()` → `EndFrame()`, no
+  `Clear()` (would wipe the scene; GL3 `BeginFrame` backs up GL state
+  and `EndFrame` restores it).
+- `legacy_gl_imgui.hpp` / `legacy_gl_imgui.cpp` — Dear ImGui context +
+  stock SDL3/OpenGL3 backends (`ImGui_ImplOpenGL3_Init("#version 330")`),
+  calls `ac_debug_imgui_init(&size)` after context creation, forwards SDL
+  events to ImGui via an `SDL_AddEventWatch` (returns true so events stay
+  queued for the game). Known limitation, recorded in the header: no
+  capture arbitration between the debug overlay and the game input router
+  — while the overlay is open the game also receives keyboard/mouse
+  input; overlay is hidden by default. `aurora_imgui_add_texture` is NOT
+  provided (no callers).
+- `rmlui_gl_loader.h` — custom GL loader header for RmlUi (see glad note
+  below).
+- RmlUi GL3 `BeginFrame` backs up GL state; `RmlGL3::Initialize()` must
+  run BEFORE creating a `RenderInterface_GL3` (the constructor compiles
+  shaders) and the render interface must be deleted BEFORE
+  `RmlGL3::Shutdown()`. `Rml::Log::Message` is printf-style.
+- Aurora helper classes reused as sources (no WebGPU/Dawn deps):
+  `FileInterface_SDL.cpp`, `RuntimeTextureProvider.cpp`
+  (dependency-free; implements `register_texture_provider` /
+  `unregister_texture_provider` / `load_runtime_texture`),
+  `GlassFilter.cpp`, `ImageEffects.cpp`. `SystemInterface_Aurora.cpp` is
+  NOT reused (includes `../webgpu/gpu.hpp`); the GL version subclasses
+  `SystemInterface_SDL` directly.
+- Stock `RmlUi_Backend_SDL_GL3::Initialize` creates its OWN SDL window
+  and GL context and swaps the window itself — it does NOT fit the legacy
+  build, which must use Aurora's existing SDL3 window and the GL context
+  created by `pc_legacy_gl_init()`. The underlying pieces are reused
+  individually (`RenderInterface_GL3`, `SystemInterface_SDL`).
+- Stock GL3 `LoadTexture` supports only 24/32-bit uncompressed TGA; the
+  stock SDL_GL3 backend subclasses it to load via SDL_image. The GL
+  backend here loads PNG via SDL3 instead (see above).
+- Stock GL3 `CompileFilter` supports opacity/blur/drop-shadow/brightness/
+  contrast/invert/grayscale/sepia — NOT "glass". No usage of "glass" or
+  `backdrop-filter` was found in `pc/src`, `pc/res`, or borealis
+  (only a `--editor-backdrop` CSS variable).
+- **glad collision (found at link time):** RmlUi's bundled glad 2 loader
+  and the legacy vendored glad1 define the same global symbols
+  (`glad_gl*`, `gladLoadGL`). The earlier "two loaders coexist"
+  assumption was wrong. Fixed with
+  `RMLUI_GL3_CUSTOM_LOADER="rmlui_gl_loader.h"` (RmlUi then includes
+  legacy glad1's `<glad/gl.h>` instead of its bundled glad2;
+  `RmlGL3::Initialize()`/`Shutdown()` become no-ops and the legacy glad1
+  functions loaded by `pc_legacy_gl_init()` are used). The two glad
+  headers must never be included in the same translation unit.
+- `FetchContent_MakeAvailable(imgui)` works as populate-only: upstream
+  imgui has no CMakeLists.txt and CMake skips `add_subdirectory`.
+- RmlUi CMake options are all OFF by default for samples/tests. RmlUi
+  defines `rmlui` INTERFACE lib linking `rmlui_core` + `rmlui_debugger`;
+  alias `RmlUi::Core` exists after FetchContent, so borealis's
+  `if (NOT TARGET RmlUi::Core) find_package(RmlUi CONFIG REQUIRED)` is
+  skipped.
+- `imgui_impl_opengl3.cpp` default loader links libGL directly (no glad
+  symbols); `ImGui_ImplSDL3_InitForOpenGL(window, gl_context)` takes
+  `void*`. SDL3's `SDL_EventFilter` returns `bool`, not `int`.
+
+### CMake (root `CMakeLists.txt`, legacy-gl branch only)
+- `AURORA_ENABLE_RMLUI` now set explicitly in BOTH branches (OFF for
+  legacy-gl, ON for aurora) — same cache-stickiness pattern as
+  `AURORA_ENABLE_GX`.
+- Between `add_subdirectory(extern/aurora)` and
+  `add_subdirectory(extern/borealis)`: FetchContent RmlUi (same pinned
+  commit/hash as Aurora) + `rmlui_backends_gl` static lib from
+  `RmlUi_Platform_SDL.cpp` + `RmlUi_Renderer_GL3.cpp` (PUBLIC define
+  `RMLUI_SDL_VERSION_MAJOR=3`, PUBLIC include `${rmlui_SOURCE_DIR}/Backends`,
+  PRIVATE define `RMLUI_GL3_CUSTOM_LOADER="rmlui_gl_loader.h"`, PRIVATE
+  includes `pc/legacy-gl` and `pc/legacy-gl/glad/include`, links
+  `RmlUi::Core` + `${AURORA_SDL3_TARGET}`); FetchContent Dear ImGui (same
+  pinned v1.91.9b-docking/hash) + `imgui` static lib (imgui.cpp,
+  imgui_demo.cpp, imgui_draw.cpp, imgui_tables.cpp, imgui_widgets.cpp,
+  misc/cpp/imgui_stdlib.cpp; PUBLIC includes `${imgui_SOURCE_DIR}` +
+  `extern/aurora/include`, PUBLIC define
+  `IMGUI_USER_CONFIG="aurora/imgui_config.h"`, sources
+  `extern/aurora/lib/imgui_config.cpp`, links SDL3) + `imgui_backends_gl`
+  static lib (`imgui_impl_sdl3.cpp` + `imgui_impl_opengl3.cpp`, PUBLIC
+  links imgui + SDL3).
+- sqlite3 provision (same pattern as Aurora, whose sqlite block is
+  GX-gated): system SQLite3 first (`find_package(SQLite3)` /
+  `SQLite::SQLite3` / pkg-config), else FetchContent the sqlite
+  amalgamation zip (same URL/hash as Aurora) and build a `sqlite3` static
+  lib. The aurora build had fetched the amalgamation
+  (`build/relwithdebinfo/_deps/sqlite3-src` exists); no
+  `/usr/include/sqlite3.h` on this VM.
+- After `add_subdirectory(extern/borealis)`:
+  `target_compile_definitions(borealis_ui PRIVATE AURORA_ENABLE_RMLUI)`
+  and `target_link_libraries(borealis_ui PRIVATE imgui)`.
+- `acgc` legacy-gl block: added sources `legacy_gl_rmlui.cpp`,
+  `legacy_gl_imgui.cpp`, and Aurora's `FileInterface_SDL.cpp`,
+  `RuntimeTextureProvider.cpp`, `GlassFilter.cpp`, `ImageEffects.cpp`;
+  PRIVATE include `extern/aurora/lib`; compile definitions
+  `NOOKERY_RENDERER_LEGACY_GL=1` + `AURORA_ENABLE_RMLUI`; links
+  `rmlui_backends_gl`, `imgui`, `imgui_backends_gl` (RmlUi::Core comes
+  transitively via `borealis::ui` PUBLIC).
+- `acgc_texture_replacements.cpp` is excluded from `PC_SOURCES` in the
+  legacy-gl build (it drives Aurora's GX-gated `aurora::texture::*`,
+  which does not exist with GX OFF). Its public API is stubbed in
+  `pc/legacy-gl/legacy_gl.cpp` (`directory()` → empty path,
+  `registration_count()` → 0, `reload()`/`shutdown()` no-ops) — the
+  legacy pack system is already stubbed inactive
+  (`pc_texture_pack_active() == 0`), so there are never any
+  replacements. Callers: `aurora_main.cpp` (reload/shutdown) and the
+  settings UI (count/path row, will show 0/empty).
+- Pinned versions reused: RmlUi commit
+  `f00a0fee38391b2f927114e11bea18dc0a7dba1e` (SHA256
+  `6d9fd1164b7873c9dfba72d724753bda9e3db8280c9af802eed8e2a12035f152`);
+  Dear ImGui v1.91.9b-docking (SHA256
+  `466fdef9b18de15f0bb6e288e3d00ffa3d82200ec458ce5e4f724a161d9528a5`);
+  sqlite amalgamation 3510300 (SHA256
+  `acb1e6f5d832484bf6d32b681e858c38add8b2acdfd42ac5df24b8afb46552b4`).
+
+### Hooks in `pc/legacy-gl/legacy_gl.cpp` and `pc/src/aurora_main.cpp`
+- `pc_legacy_gl_init()` calls `legacy_gl_rmlui_initialize()` then
+  `legacy_gl_imgui_initialize(window, s_gl_context)` after
+  `pc_gx_init()` (both failure paths shut down what was started and
+  destroy the GL context); `pc_legacy_gl_shutdown()` calls
+  `legacy_gl_imgui_shutdown()` + `legacy_gl_rmlui_shutdown()` before
+  `pc_gx_shutdown()` (both shutdowns are idempotent/no-op when not
+  initialized); `pc_legacy_gl_begin_frame()` adds
+  `legacy_gl_imgui_new_frame()` after `pc_gx_begin_frame()`;
+  `pc_legacy_gl_end_frame()` renders RmlUi then ImGui, then
+  `SDL_GL_SwapWindow`.
+- `run_prelaunch()` legacy branch calls `pc_legacy_gl_begin_frame()`
+  after `aurora_begin_frame()` and `pc_legacy_gl_end_frame()` instead of
+  `aurora_end_frame()` (first prelaunch frame clears black —
+  `GXSetCopyClear` below sets the theme colour for the next frame).
+  All four shutdown sites (no-launch return 0, dvd-open failure, assets
+  failure, final return) call `pc_legacy_gl_shutdown()` after
+  `acgc::ui::shutdown()` and before `aurora_shutdown()`, guarded by
+  `#ifdef NOOKERY_RENDERER_LEGACY_GL`.
+
+### Six missing GX symbols (found at link, implemented in `pc/legacy-gl/legacy_gl_gx.c`)
+After the UI backends, the link failed on 6 undefined references, all
+pre-existing gaps in the restored legacy renderer (1.0 additions /
+unrestored files), not UI-backend issues. All six are now implemented:
+- **GX render mode objects** (`GXNtsc480IntDf`, `GXNtsc480Int`, + 21
+  siblings): defined as zeroed `u8[64]` arrays, exactly as
+  `origin/legacy-v0.9.3` `pc/src/pc_misc.c` did (the legacy renderer
+  ignores the render mode). The strict Aurora header
+  (`dolphin/gx/GXFrameBuffer.h`) cannot be included — this file defines
+  several GX functions with loose signatures (`void*` instead of typed
+  pointers) that conflict with it, the same reason it can't include
+  `GXTev.h`. The game only takes these objects' addresses
+  (`emu64_init2(&GXNtsc480IntDf)`, JFWSystem, JUTException, jsyswrap),
+  and 64 bytes covers `sizeof(GXRenderModeObj)` (= 60) with padding.
+  All 23 objects declared in Aurora's header are defined, not just the
+  two referenced, to prevent future link errors.
+- **`GXBeginIndexed(vtxfmt, nVerts, indices, nIndices)`** (declared in
+  `extern/aurora/include/dolphin/gx/GXGeometry.h:28`; called once, from
+  `emu64::pc_draw_preprocessed_geometry`, `emu64.c:3006`): indexed
+  triangles over the submitted unique vertices. Aurora writes
+  `GX_AURORA_DRAW_INDEXED` with `GX_TRIANGLES` and asserts non-empty
+  inputs with `nIndices % 3 == 0`. Implementation mirrors `GXBegin`
+  (same state setup, `current_primitive = GX_TRIANGLES`,
+  `expected_vertex_count = nVerts` so the auto-flush behaviour is
+  preserved) plus `indexed` / `indexed_index_count` / `indexed_indices`
+  fields on `PCGXState` (`legacy_gl_gx_internal.h`). The index list is
+  copied (malloc) — the caller's geometry-cache entry could be evicted
+  between Begin and the deferred flush. Indexed batches are
+  non-deferrable (`deferrable = !g_gx.indexed && ...` in
+  `pc_gx_flush_vertices`) so they never merge into the pending direct
+  run; the immediate-draw tail uploads the indices to the EBO and calls
+  `glDrawElements(GL_TRIANGLES, index_count, GL_UNSIGNED_SHORT, 0)`,
+  then re-uploads the static quad index buffer to the EBO so later
+  QUADS draws are correct, and frees the copied indices. Indices are
+  0-based within the batch, so they still match after
+  `pc_gx_draw_pending()` shifts the batch's verts down to the buffer
+  start. Degenerate input (NULL/empty) falls back to an empty direct
+  begin; allocation failure falls back to a direct batch. `GXBegin`
+  clears stale indexed state (a 0-vert indexed batch that never flushed)
+  so a following direct batch cannot inherit it. Display-list path
+  needs no special-casing (GXBeginIndexed executes immediately like
+  GXBegin; the 4-op DL stream is only for copy ops).
+- **`GXCreateFrameBuffer(w, h)` / `GXRestoreFrameBuffer()` /
+  `GXDestroyCopyTex(dest)`** (called only from
+  `pc/src/aurora_mouse_cursor.cpp`, invoked from emu64 NOOPs during
+  normal gameplay when the mouse moves): Aurora's contract
+  (`GXAurora.cpp:94-104`, `GXExtra.cpp:24-29`) is begin/end offscreen
+  rendering plus freeing the GPU copy-texture keyed by a CPU pointer.
+  Implementation: a cached FBO (RGBA8 color texture + 24-bit depth
+  renderbuffer), created/recreated on size change, bound in
+  `GXCreateFrameBuffer`, cleared to transparent `(0,0,0,0)` with depth
+  clear — the same as Aurora's offscreen pass (`clear = true`,
+  `clearValue (0,0,0,0)`, `clearDepth = true`). A no-op Create would
+  NOT have been acceptable: the cursor would render onto the main
+  framebuffer and corrupt the game view, and the copy would capture the
+  wrong content. While the FBO is bound, logical GX coordinates map 1:1
+  onto it (Aurora's `logical_fb_size()` returns the render target size
+  when offscreen, so `map_logical_viewport`/`map_logical_scissor` use
+  scale 1): a `pc_gx_target_size()` helper returns the current target's
+  GL pixel size + the logical FB size GX coords map from (main: window
+  <- 640x480; offscreen: FBO size <- FBO size), and `GXSetViewport`,
+  `GXSetScissor`, and `pc_gx_copy_tex_execute_impl` scale/clamp against
+  it (aspect remap is skipped while offscreen). The game's capture DL
+  sets its own scissor (`texture_size`) and viewport (`VIEW_SIZE`), so
+  no viewport is forced here. `GXRestoreFrameBuffer` binds framebuffer
+  0, restores the window viewport, and invalidates the cached GL
+  viewport/scissor state (the game's next `GXSetViewport`/`GXSetScissor`
+  calls re-apply for the main framebuffer). `GXDestroyCopyTex` drops
+  the EFB capture entry for the dest pointer via a new
+  `pc_gx_efb_capture_destroy()` (deletes its GL texture; a plain no-op
+  would leak one GL texture per cursor resize). `pc_gx_copy_tex_execute_impl`
+  already reads the currently-bound framebuffer with `glReadPixels` and
+  stores a full-res GL texture keyed by dest pointer (EFB capture),
+  which is how the cursor texture is substituted at `GXLoadTexObj` time.
+  FBO + copied indices are freed in `pc_gx_shutdown()`.
+- **Duplicate globals found by the same link:** `pc_emu64_frame_*` (7
+  counters) and `s_tlut_first_word` were defined in BOTH the restored
+  legacy files and `pc/src/aurora_platform.cpp` (which defines them for
+  both renderers; `pc_emu64_frame_*` are declared `extern` in
+  `pc/include/pc_platform.h`, `s_tlut_first_word` is declared
+  `extern "C"` in `emu64.c:3960`). The legacy definitions were deleted;
+  the `aurora_platform.cpp` ones are kept.
+
+### Build commands and results
+- Build dir is `build/legacy-gl` (separate from the existing aurora build
+  dir `build/relwithdebinfo`), generator **Unix Makefiles** (ninja is NOT
+  installed in this VM — `which ninja` returns nothing, `dpkg -l
+  ninja-build` shows `un` — despite the Stage 4 note saying it was
+  installed; the apt approval in that run timed out and the package never
+  landed), `cmake -S. -B build/legacy-gl -G "Unix Makefiles"
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNOOKERY_RENDERER=legacy-gl`, then
+  `cmake --build build/legacy-gl --target acgc -j2`.
+- **Configure now succeeds** — the original Stage 4 RmlUi blocker is
+  resolved ("Configuring done", "Generating done"). Fetches (RmlUi,
+  ImGui, sqlite amalgamation) downloaded into `build/legacy-gl/_deps/`.
+- **Build errors fixed in sequence:**
+  1. `borealis/src/ui/menu_bar.cpp:10: imgui.h: No such file or directory`
+     (at 22%) — fixed by linking `imgui` to `borealis_ui` (PRIVATE).
+  2. `legacy_gl.cpp`: `typedef void* SDL_GLContext` in
+     `legacy_gl_imgui.hpp` conflicted with SDL3's
+     `typedef struct SDL_GLContextState* SDL_GLContext` — fixed by
+     including `<SDL3/SDL_video.h>` instead of redeclaring.
+  3. `legacy_gl_rmlui.cpp:31`:
+     `RmlUi/Backends/RmlUi_Platform_SDL.h: No such file or directory` —
+     wrong include path; correct is `<RmlUi_Platform_SDL.h>` /
+     `<RmlUi_Renderer_GL3.h>` (Backends dir is on the include path).
+  4. `g_renderInterface` / `g_systemInterface` "not declared in this
+     scope" — pointer globals used the class types before declaration;
+     fixed with forward declarations.
+  5. `'input' has not been declared` throughout `SystemInterface_GL` —
+     `input` is `aurora::input`, visible inside Aurora's
+     `namespace aurora::rmlui` but not at global scope; fixed with
+     `namespace input = aurora::input;` alias.
+  6. `Rml::Log::Message` passed a `Rml::String` as format argument —
+     fixed to printf form.
+  7. `RenderInterface_GL3` constructor compiles shaders, so
+     `RmlGL3::Initialize()` must run before `new RenderInterface_GL()`
+     — reordered (with an `operator bool()` check), and shutdown
+     reordered to delete the render interface before
+     `RmlGL3::Shutdown()`.
+  8. SDL event watch return type: `SDL_EventFilter` is
+     `bool (*)(void*, SDL_Event*)` — changed `imgui_event_watch` from
+     `int` to `bool`, returning true.
+  9. **glad symbol collision at link** (see glad note above) — fixed
+     with `RMLUI_GL3_CUSTOM_LOADER="rmlui_gl_loader.h"`.
+  10. `cannot find -lsqlite3` at link — `aurora_core` links the plain
+      name `sqlite3` but the `sqlite3` target is only created inside
+      Aurora's GX block; fixed with the sqlite3 provision block above.
+  11. 6 undefined GX symbols (above) — implemented in
+      `legacy_gl_gx.c`.
+  12. Duplicate globals `pc_emu64_frame_*` / `s_tlut_first_word` —
+      legacy definitions deleted (kept in `aurora_platform.cpp`).
+  13. `aurora::texture::unregister_replacements` /
+      `reload_replacement_directory` undefined — `acgc_texture_replacements.cpp`
+      excluded from the legacy build; API stubbed in `legacy_gl.cpp`.
+- **Build result: SUCCESS — `bin/Nookery` links.** Full rebuild
+  (reconfigure + build, `-j2`, ~11 min, mostly recompile after the
+  `CMakeLists.txt` change): `[100%] Built target acgc`, binary
+  `build/legacy-gl/bin/Nookery` (ELF 64-bit x86-64, 254,267,208 bytes,
+  with debug info), shaders copied to `bin/shaders/` by the post-build
+  step. No link errors remain; the 6 GX symbols, the duplicate globals,
+  and the texture-replacement symbols are all resolved as described
+  above.
+
+### Remaining open items (Stage 5)
+- UI rendering (RmlUi/ImGui) in the legacy-gl build — implemented, but
+  **runtime correctness cannot be verified on this VM (no disc image)**;
+  also untested: ImGui/RmlUi interaction with the real prelaunch menu,
+  glass-filter degradation (renders as no filter), runtime-texture
+  mipmaps (plain texture instead), ImGui/game input double-delivery
+  while the debug overlay is open, first prelaunch frame clearing black.
+- **Aurora regression check:** configure verified 2026-12-02 in a fresh
+  Unix Makefiles dir (`cmake -S. -B build/aurora-check -G "Unix Makefiles"
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNOOKERY_RENDERER=aurora` →
+  "Configuring done", "Generating done", exit 0). Full aurora build
+  also **succeeded** (`cmake --build build/aurora-check --target acgc
+  -j2` → `[100%] Built target acgc`, `build/aurora-check/bin/Nookery`,
+  296,371,544 bytes). The aurora path is untouched by the legacy-gl
+  work, as designed. Note the pre-existing aurora build dir
+  `build/relwithdebinfo` uses Ninja, which is not installed in this VM,
+  hence the separate dir.
+- macOS build — blocked (no macOS host here).
+- Gameplay test — blocked (no GAFE01 disc image here).
+
+
 ## Open items
 
 - GXTexObj 64-byte decision — MADE (keep Aurora's layout, adapt legacy code).
@@ -306,5 +668,6 @@ Candidate paths forward (decision needed — not attempted here):
   parameter was widened).
 - macOS build — blocked (no macOS host).
 - Gameplay test — blocked (no GAFE01 disc image).
-- UI rendering (RmlUi/ImGui) in the legacy-gl build — untested, see Stage 2.
-- Include order confirmation from `compile_commands.json` — pending Stage 4.
+- UI rendering (RmlUi/ImGui) in the legacy-gl build — implemented in
+  Stage 5; runtime correctness still unverified (no disc image), see
+  Stage 5 open items.

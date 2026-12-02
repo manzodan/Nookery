@@ -74,8 +74,12 @@ endif ()
 
 set(AURORA_ENABLE_DVD ON CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_CARD ON CACHE BOOL "" FORCE)
-set(AURORA_ENABLE_RMLUI ON CACHE BOOL "" FORCE)
 if (NOOKERY_RENDERER STREQUAL "legacy-gl")
+    # Aurora's RmlUi stack is GX-gated and WebGPU-based; the legacy-gl build
+    # provides its own GL backends (pc/legacy-gl/), so Aurora must not fetch
+    # or build its UI stack. Set explicitly in both branches: the cache
+    # value otherwise sticks when switching NOOKERY_RENDERER in one dir.
+    set(AURORA_ENABLE_RMLUI OFF CACHE BOOL "" FORCE)
     # Aurora's GX target (aurora_gx) is not linked in the legacy-gl build;
     # aurora_core references gx::fifo::* / gfx::* symbols that live there,
     # so the whole GX subsystem is switched off and Aurora creates its
@@ -85,9 +89,119 @@ if (NOOKERY_RENDERER STREQUAL "legacy-gl")
 else ()
     # Set explicitly in both branches: the cache value otherwise sticks
     # when switching NOOKERY_RENDERER back and forth in one build dir.
+    set(AURORA_ENABLE_RMLUI ON CACHE BOOL "" FORCE)
     set(AURORA_ENABLE_GX ON CACHE BOOL "" FORCE)
 endif ()
 add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
+if (NOOKERY_RENDERER STREQUAL "legacy-gl")
+    # Legacy-gl UI backends. Aurora's RmlUi + ImGui are fetched and built
+    # only inside its GX block, which is OFF here (linking aurora::gx would
+    # duplicate every GX* symbol), and Borealis's UI requires RmlUi. Fetch
+    # the same pinned versions Aurora uses and build GL backends for them
+    # (see RESTORE_NOTES.md, Stage 4). Fetched before extern/borealis so
+    # the RmlUi::Core target exists and borealis skips find_package(RmlUi).
+    include(FetchContent)
+    if (NOT TARGET RmlUi)
+        message(STATUS "legacy-gl: Fetching RmlUi")
+        FetchContent_Declare(rmlui
+            URL https://github.com/encounter/RmlUi/archive/f00a0fee38391b2f927114e11bea18dc0a7dba1e.tar.gz
+            URL_HASH SHA256=6d9fd1164b7873c9dfba72d724753bda9e3db8280c9af802eed8e2a12035f152
+            DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+            EXCLUDE_FROM_ALL
+        )
+        block(SCOPE_FOR VARIABLES PROPAGATE rmlui_SOURCE_DIR rmlui_BINARY_DIR rmlui_POPULATED)
+            set(BUILD_SHARED_LIBS OFF) # Force block scope; RmlUi uses option(BUILD_SHARED_LIBS)
+            FetchContent_MakeAvailable(rmlui)
+        endblock()
+    endif ()
+    # RmlUi stock GL3 renderer + SDL system interface. pc/legacy-gl/
+    # legacy_gl_rmlui.cpp adapts them (PNG textures, GL viewport input).
+    # RMLUI_GL3_CUSTOM_LOADER points RmlUi at the legacy glad1 loader
+    # (pc/legacy-gl/rmlui_gl_loader.h): RmlUi's bundled glad2 defines the
+    # same glad_gl*/gladLoadGL symbols as the legacy glad1 and the two
+    # cannot link together. With the custom loader, RmlGL3::Initialize()
+    # is a no-op and the legacy glad1 functions (loaded by
+    # pc_legacy_gl_init before the RmlUi backend starts) are used.
+    add_library(rmlui_backends_gl STATIC
+        ${rmlui_SOURCE_DIR}/Backends/RmlUi_Platform_SDL.cpp
+        ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_GL3.cpp
+    )
+    target_compile_definitions(rmlui_backends_gl PUBLIC RMLUI_SDL_VERSION_MAJOR=3)
+    target_compile_definitions(rmlui_backends_gl PRIVATE RMLUI_GL3_CUSTOM_LOADER="rmlui_gl_loader.h")
+    target_include_directories(rmlui_backends_gl PUBLIC ${rmlui_SOURCE_DIR}/Backends)
+    target_include_directories(rmlui_backends_gl PRIVATE
+        ${CMAKE_SOURCE_DIR}/pc/legacy-gl
+        ${CMAKE_SOURCE_DIR}/pc/legacy-gl/glad/include
+    )
+    target_link_libraries(rmlui_backends_gl PRIVATE RmlUi::Core ${AURORA_SDL3_TARGET})
+
+    # sqlite3 is fetched/aliased only inside Aurora's GX block, but
+    # aurora_core links the `sqlite3` name regardless
+    # (aurora_core.cmake:36). Provide it the same way Aurora does:
+    # system SQLite3 first, else fetch the amalgamation.
+    if (NOT TARGET sqlite3)
+        find_package(SQLite3 QUIET)
+        if (TARGET SQLite3::SQLite3)
+            message(STATUS "legacy-gl: Using existing sqlite3")
+            add_library(sqlite3 ALIAS SQLite3::SQLite3)
+        elseif (TARGET SQLite::SQLite3)
+            message(STATUS "legacy-gl: Using existing sqlite3")
+            add_library(sqlite3 ALIAS SQLite::SQLite3)
+        else ()
+            find_package(PkgConfig QUIET)
+            if (PkgConfig_FOUND)
+                pkg_check_modules(sqlite3_pkg IMPORTED_TARGET GLOBAL sqlite3)
+                if (TARGET PkgConfig::sqlite3_pkg)
+                    add_library(sqlite3 ALIAS PkgConfig::sqlite3_pkg)
+                endif ()
+            endif ()
+        endif ()
+    endif ()
+    if (NOT TARGET sqlite3)
+        message(STATUS "legacy-gl: Fetching sqlite3")
+        FetchContent_Declare(sqlite3_amalgamation
+            URL https://sqlite.org/2026/sqlite-amalgamation-3510300.zip
+            URL_HASH SHA256=acb1e6f5d832484bf6d32b681e858c38add8b2acdfd42ac5df24b8afb46552b4
+            DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+            EXCLUDE_FROM_ALL
+        )
+        FetchContent_MakeAvailable(sqlite3_amalgamation)
+        add_library(sqlite3 STATIC ${sqlite3_amalgamation_SOURCE_DIR}/sqlite3.c)
+        target_include_directories(sqlite3 PUBLIC ${sqlite3_amalgamation_SOURCE_DIR})
+    endif ()
+
+    if (NOT TARGET imgui)
+        message(STATUS "legacy-gl: Fetching Dear ImGui")
+        FetchContent_Declare(imgui
+            URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.9b-docking.tar.gz
+            URL_HASH SHA256=466fdef9b18de15f0bb6e288e3d00ffa3d82200ec458ce5e4f724a161d9528a5
+            DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+            EXCLUDE_FROM_ALL
+        )
+        # Upstream imgui has no CMakeLists.txt; populate only, targets below.
+        FetchContent_MakeAvailable(imgui)
+    endif ()
+    # Dear ImGui core + SDL3/OpenGL3 backends for the F3 debug overlay.
+    # Same pinned version as Aurora (AuroraDearImguiProvider.cmake); the
+    # provider's own backends are SDLRenderer3/WGPU and GX-gated.
+    add_library(imgui STATIC
+        ${imgui_SOURCE_DIR}/imgui.cpp
+        ${imgui_SOURCE_DIR}/imgui_demo.cpp
+        ${imgui_SOURCE_DIR}/imgui_draw.cpp
+        ${imgui_SOURCE_DIR}/imgui_tables.cpp
+        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+        ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
+    )
+    target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/extern/aurora/include)
+    target_compile_definitions(imgui PUBLIC IMGUI_USER_CONFIG="aurora/imgui_config.h")
+    target_sources(imgui PRIVATE ${CMAKE_SOURCE_DIR}/extern/aurora/lib/imgui_config.cpp)
+    target_link_libraries(imgui PRIVATE ${AURORA_SDL3_TARGET})
+    add_library(imgui_backends_gl STATIC
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+    )
+    target_link_libraries(imgui_backends_gl PUBLIC imgui ${AURORA_SDL3_TARGET})
+endif ()
 if (ANDROID AND TARGET _cargo-build_nod)
     # NDK r30+ requires a versioned target triple
     # TODO: move into aurora or nod
@@ -99,6 +213,17 @@ if (APPLE AND TARGET nod-static)
 endif ()
 set(BOREALIS_ENABLE_UI ON CACHE BOOL "" FORCE)
 add_subdirectory(extern/borealis EXCLUDE_FROM_ALL)
+if (NOOKERY_RENDERER STREQUAL "legacy-gl")
+    # <aurora/rmlui.hpp> hides the whole API unless AURORA_ENABLE_RMLUI is
+    # defined; aurora_core defines it for its dependents in the aurora
+    # build, but with AURORA_ENABLE_RMLUI OFF here the UI consumers (this
+    # target and acgc) must define it themselves.
+    target_compile_definitions(borealis_ui PRIVATE AURORA_ENABLE_RMLUI)
+    # borealis_ui uses Dear ImGui directly (src/ui/menu_bar.cpp). In the
+    # aurora build it gets imgui via aurora::core's PUBLIC link
+    # (aurora_core.cmake:68, GX-gated); here it must link it itself.
+    target_link_libraries(borealis_ui PRIVATE imgui)
+endif ()
 
 include(FetchContent)
 find_package(nlohmann_json 3.11 QUIET)
@@ -328,6 +453,16 @@ set(PC_SOURCES
     ${PC_ROOT}/src/acgc_game_text.cpp
 )
 
+# Legacy OpenGL renderer only: acgc_texture_replacements.cpp drives
+# Aurora's GX-gated texture replacement system (aurora::texture::* is
+# only built with AURORA_ENABLE_GX), so it cannot link here. The legacy
+# renderer has its own pack system, stubbed inactive
+# (pc_texture_pack_active() == 0), and the public
+# acgc::texture_replacements API is stubbed in pc/legacy-gl/legacy_gl.cpp.
+if (NOOKERY_RENDERER STREQUAL "legacy-gl")
+    list(REMOVE_ITEM PC_SOURCES ${PC_ROOT}/src/acgc_texture_replacements.cpp)
+endif ()
+
 # =============================================================================
 # fixNES — vendored NES emulator (MIT License, by FIX94)
 # =============================================================================
@@ -498,15 +633,35 @@ if (NOOKERY_RENDERER STREQUAL "legacy-gl")
         pc/legacy-gl/legacy_gl_gx_texture.c
         pc/legacy-gl/legacy_gl_profiler.c
         pc/legacy-gl/legacy_gl.cpp
+        pc/legacy-gl/legacy_gl_rmlui.cpp
+        pc/legacy-gl/legacy_gl_imgui.cpp
         pc/legacy-gl/glad/src/gl.c
+        # Aurora's backend-agnostic RmlUi helpers (no WebGPU/Dawn deps):
+        # file interface, runtime texture providers, glass filter, image
+        # effects. The WebGPU render interface and SystemInterface_Aurora
+        # are NOT reused; the GL versions live in legacy_gl_rmlui.cpp.
+        extern/aurora/lib/rmlui/FileInterface_SDL.cpp
+        extern/aurora/lib/rmlui/RuntimeTextureProvider.cpp
+        extern/aurora/lib/rmlui/GlassFilter.cpp
+        extern/aurora/lib/rmlui/ImageEffects.cpp
     )
     # legacy_gl_gbi_runtime.c is restored for reference but NOT compiled:
     # no caller in the renderer; the uintptr_t Gwords sidecar supersedes it.
     target_include_directories(acgc PRIVATE
         pc/legacy-gl
         pc/legacy-gl/glad/include
+        # For <rmlui/GlassFilter.hpp> etc. in legacy_gl_rmlui.cpp.
+        extern/aurora/lib
     )
-    target_compile_definitions(acgc PRIVATE NOOKERY_RENDERER_LEGACY_GL=1)
+    target_compile_definitions(acgc PRIVATE
+        NOOKERY_RENDERER_LEGACY_GL=1
+        AURORA_ENABLE_RMLUI
+    )
+    target_link_libraries(acgc PRIVATE
+        rmlui_backends_gl
+        imgui
+        imgui_backends_gl
+    )
     # TEV shaders are loaded CWD-relative ("shaders/default.vert"); copy
     # them next to the executable, like the res/ tree.
     add_custom_command(TARGET acgc POST_BUILD

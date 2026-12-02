@@ -156,8 +156,8 @@ void ac_aurora_end_frame() {
         acgc::ui::update();
         ac_debug_imgui_draw();
 #ifdef NOOKERY_RENDERER_LEGACY_GL
-        /* Present the GL back buffer. UI rendering in this build is
-         * untested (Aurora runs BACKEND_NULL; see RESTORE_NOTES.md). */
+        /* Render the RmlUi UI + ImGui debug overlay, then present the GL
+         * back buffer (see pc/legacy-gl/legacy_gl.cpp). */
         pc_legacy_gl_end_frame();
 #else
         aurora_end_frame();
@@ -482,12 +482,23 @@ bool run_prelaunch()
         if (state.quitRequested || paused || !aurora_begin_frame()) {
             continue;
         }
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+        /* aurora_begin/end_frame are no-ops without GX; the legacy GL
+         * frame hooks clear, start the ImGui frame, render the UI and
+         * present. (First frame clears black: GXSetCopyClear below sets
+         * the theme colour for the next frame.) */
+        pc_legacy_gl_begin_frame();
+#endif
         update_render_size();
         const auto background = acgc::ui::theme::background();
         GXSetCopyClear({background.red, background.green, background.blue, background.alpha}, 0xFFFFFF);
         acgc::ui::update();
         ac_debug_imgui_draw();
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+        pc_legacy_gl_end_frame();
+#else
         aurora_end_frame();
+#endif
         apply_frame_limit();
     }
     return state.launchRequested;
@@ -660,6 +671,9 @@ int main(int argc, char* argv[]) {
 
     if (!launch) {
         acgc::ui::shutdown();
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+        pc_legacy_gl_shutdown();
+#endif
         aurora_shutdown();
         return 0;
     }
@@ -670,6 +684,9 @@ int main(int argc, char* argv[]) {
     if (!aurora_dvd_open(discFile.c_str())) {
         DvdLog.error("Could not open disc image: {}", borealis::io::display_name(discPath));
         acgc::ui::shutdown();
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+        pc_legacy_gl_shutdown();
+#endif
         aurora_shutdown();
         return 1;
     }
@@ -678,6 +695,9 @@ int main(int argc, char* argv[]) {
         AssetsLog.error("Could not load game assets from: {}", borealis::io::display_name(discPath));
         aurora_dvd_close();
         acgc::ui::shutdown();
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+        pc_legacy_gl_shutdown();
+#endif
         aurora_shutdown();
         return 1;
     }
@@ -697,6 +717,9 @@ int main(int argc, char* argv[]) {
     aurora_dvd_close();
     acgc::texture_replacements::shutdown();
     acgc::ui::shutdown();
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+    pc_legacy_gl_shutdown();
+#endif
     aurora_shutdown();
     return result;
 }

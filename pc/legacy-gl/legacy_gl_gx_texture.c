@@ -14,8 +14,9 @@ static u32 tlut_content_hash(const void* data, int tlut_fmt, int n_entries, int 
  * emu64 optimizes by skipping reload when the TLUT address hasn't changed.
  * On PC, the game reuses memory buffers — same address can hold different
  * palette data (e.g., different NPC clothing). We track the first u16 of
- * each TLUT slot to detect content changes and force reloads. */
-u16 s_tlut_first_word[16];
+ * each TLUT slot to detect content changes and force reloads.
+ * (The array itself lives in pc/src/aurora_platform.cpp, which defines it
+ * for both renderers; emu64.c declares it extern "C".) */
 
 /* --- texture cache --- */
 #define TEX_CACHE_SIZE 2048

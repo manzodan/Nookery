@@ -8,6 +8,12 @@
  * Present/pacing: pc_gx_begin_frame() runs from ac_aurora_begin_frame()
  * and SDL_GL_SwapWindow from ac_aurora_end_frame().
  *
+ * UI: Aurora's RmlUi + ImGui stack is GX-gated, so the legacy build
+ * provides its own GL backends (legacy_gl_rmlui.cpp / legacy_gl_imgui.cpp),
+ * initialized here after pc_gx_init() and torn down in
+ * pc_legacy_gl_shutdown(). RmlUi renders into the back buffer in
+ * pc_legacy_gl_end_frame(); ImGui frames start in pc_legacy_gl_begin_frame().
+ *
  * Stubs (signatures match <aurora/gfx.h> / <dolphin/gx/GXAurora.h>):
  * - AuroraSetViewportPolicy: no-op; the legacy renderer sizes its own
  *   viewport from g_pc_window_w/h.
@@ -19,6 +25,8 @@
  * - aurora_enable_vsync: maps onto SDL_GL_SetSwapInterval.
  */
 #include "legacy_gl.h"
+#include "legacy_gl_imgui.hpp"
+#include "legacy_gl_rmlui.hpp"
 
 #include <cstdio>
 
@@ -29,6 +37,7 @@
 #include <glad/gl.h>
 
 #include "pc_platform.h"
+#include "acgc/texture_replacements.hpp"
 #include "legacy_gl_gx_internal.h"
 
 static SDL_GLContext s_gl_context = nullptr;
@@ -69,10 +78,28 @@ int pc_legacy_gl_init(void) {
     const GLubyte* version = glGetString(GL_VERSION);
     std::fprintf(stderr, "[legacy-gl] GL context ready (%dx%d), %s\n",
                  g_pc_window_w, g_pc_window_h, version ? (const char*)version : "?");
+
+    /* UI backends (GL RmlUi + ImGui). Aurora's UI stack is GX-gated, so the
+     * legacy build provides its own; both render into this GL context. */
+    if (legacy_gl_rmlui_initialize() != 0) {
+        std::fprintf(stderr, "[legacy-gl] legacy_gl_rmlui_initialize failed\n");
+        SDL_GL_DestroyContext(s_gl_context);
+        s_gl_context = nullptr;
+        return -1;
+    }
+    if (legacy_gl_imgui_initialize(window, s_gl_context) != 0) {
+        std::fprintf(stderr, "[legacy-gl] legacy_gl_imgui_initialize failed\n");
+        legacy_gl_rmlui_shutdown();
+        SDL_GL_DestroyContext(s_gl_context);
+        s_gl_context = nullptr;
+        return -1;
+    }
     return 0;
 }
 
 void pc_legacy_gl_shutdown(void) {
+    legacy_gl_imgui_shutdown();
+    legacy_gl_rmlui_shutdown();
     pc_gx_shutdown();
     SDL_Window* window = aurora_get_window();
     if (s_gl_context && window) {
@@ -83,9 +110,16 @@ void pc_legacy_gl_shutdown(void) {
 
 void pc_legacy_gl_begin_frame(void) {
     pc_gx_begin_frame();
+    /* Start the ImGui frame now; ac_debug_imgui_draw() populates it later
+     * in ac_aurora_end_frame() / run_prelaunch(), and it is rendered in
+     * pc_legacy_gl_end_frame(). */
+    legacy_gl_imgui_new_frame();
 }
 
 void pc_legacy_gl_end_frame(void) {
+    /* RmlUi first, then the ImGui debug overlay on top, then present. */
+    legacy_gl_rmlui_render_frame();
+    legacy_gl_imgui_render();
     SDL_Window* window = aurora_get_window();
     if (window) {
         SDL_GL_SwapWindow(window);
@@ -121,3 +155,32 @@ float aurora_get_fps() {
 void aurora_enable_vsync(bool enabled) {
     SDL_GL_SetSwapInterval(enabled ? 1 : 0);
 }
+
+/* --- Texture replacements (Aurora GX-gated, not linked in legacy-gl) ---
+ * acgc_texture_replacements.cpp drives aurora::texture::*, which only
+ * exists with AURORA_ENABLE_GX, so it is excluded from this build (see
+ * CMakeLists.txt). The public API is stubbed here instead: the legacy
+ * renderer has its own pack system, stubbed inactive
+ * (pc_texture_pack_active() == 0), so there are never any replacements.
+ * Callers: aurora_main.cpp (reload/shutdown at startup/exit) and the
+ * settings UI (registration_count/directory for the pack row). */
+namespace acgc::texture_replacements {
+
+const std::filesystem::path& directory() {
+    static const std::filesystem::path s_empty_path;
+    return s_empty_path;
+}
+
+std::size_t registration_count() {
+    return 0;
+}
+
+void reload() {
+    /* No-op: no texture packs in the legacy-gl build. */
+}
+
+void shutdown() {
+    /* No-op: nothing registered. */
+}
+
+} // namespace acgc::texture_replacements

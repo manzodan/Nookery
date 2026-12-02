@@ -17,7 +17,8 @@ extern "C" {
  * Call once, after aurora_initialize(). Returns 0 on success, -1 on failure. */
 int pc_legacy_gl_init(void);
 
-/* Run pc_gx_shutdown() and destroy the GL context. */
+/* Run pc_gx_shutdown(), tear down the RmlUi/ImGui backends, and destroy
+ * the GL context. Safe to call when init did not complete. */
 void pc_legacy_gl_shutdown(void);
 
 /* One frame: runs pc_gx_begin_frame() (clears, resets per-frame state). */
