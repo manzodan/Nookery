@@ -460,6 +460,26 @@ void pc_gx_init(void) {
     g_gx.dirty = PC_GX_DIRTY_ALL;
 }
 
+void pc_gx_frame_diagnostics(char* buf, size_t len) {
+    /* GL state at end of frame, for the black-screen diagnosis (2026-12-02):
+     * frames run at 60 FPS with triangles submitted, yet the screen stays
+     * black. A non-zero framebuffer binding means draws are going into the
+     * offscreen (mouse-cursor) FBO instead of the window; a zero-size
+     * viewport or a tiny scissor means they are clipped away. */
+    GLint fbo = -1, vp[4] = {-1, -1, -1, -1}, sc[4] = {-1, -1, -1, -1};
+    GLboolean scissor_test = GL_FALSE;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glGetIntegerv(GL_SCISSOR_BOX, sc);
+    scissor_test = glIsEnabled(GL_SCISSOR_TEST);
+    snprintf(buf, len,
+             "gl: fbo=%d offscreen=%d vp=%d,%d,%dx%d scissor=%d,%d,%dx%d scissor_test=%d clear=%.2f,%.2f,%.2f,%.2f",
+             (int)fbo, s_offscreen_active, vp[0], vp[1], vp[2], vp[3],
+             sc[0], sc[1], sc[2], sc[3], (int)scissor_test,
+             g_gx.clear_color[0], g_gx.clear_color[1],
+             g_gx.clear_color[2], g_gx.clear_color[3]);
+}
+
 void pc_gx_begin_frame(void) {
     /* Profiler frame opens in graph_main so game_main is captured */
     Uint64 prof_start = pc_profiler_begin_timer();

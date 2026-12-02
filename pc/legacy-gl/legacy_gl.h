@@ -9,6 +9,8 @@
 #ifndef NOOKERY_LEGACY_GL_H
 #define NOOKERY_LEGACY_GL_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,6 +28,12 @@ void pc_legacy_gl_begin_frame(void);
 
 /* Present: SDL_GL_SwapWindow on Aurora's window. */
 void pc_legacy_gl_end_frame(void);
+
+/* One-line GL-state summary for the black-screen diagnosis (see
+ * pc_gx_frame_diagnostics): which framebuffer is bound, viewport,
+ * scissor and clear colour at end of frame. Implemented in
+ * legacy_gl_gx.c, where the GX state lives. */
+void pc_gx_frame_diagnostics(char* buf, size_t len);
 
 /* GX API entry used by the Aurora stubs below (defined in legacy_gl_gx.c). */
 void GXFlush(void);

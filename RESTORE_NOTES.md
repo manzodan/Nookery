@@ -740,3 +740,23 @@ triangles, vertices, display lists and cull visible/rejected counts
 geometry; triangles > 0 with a black screen = draws are discarded in
 the GL path. Danny's side: pull, rebuild, run the game ~10 seconds,
 send the new log.
+Result from Danny's run (log pasted 2026-12-02 17:44 EST): frames run at
+58.6–60.1 FPS with geometry submitted — first sample 251 draw calls /
+250 triangles (trademark frame), then a steady 38 draw calls / 38
+triangles, then 111/47 — so the game is NOT stuck and NOT failing to
+draw; the draws are discarded in the GL output stage. The 125 `built
+for newer macOS version (13.1)` linker lines are harmless warnings from
+the nod disc library (built for 13.1, app targets 12.0); the app must
+NOT be retargeted to 13.1 or it would stop running on Danny's 12.7 Mac.
+
+Next diagnostic (pushed to the fork): the stats line now appends a GL-
+state summary from `pc_gx_frame_diagnostics()` (in legacy_gl_gx.c,
+declared in legacy_gl.h): framebuffer binding, offscreen-FBO flag,
+viewport, scissor box + scissor-test state, and the GX clear colour.
+A non-zero `fbo=` means draws go into the offscreen (mouse-cursor) FBO
+instead of the window; a zero-size `vp=` or tiny scissor means they are
+clipped away; if both look normal, the fault is in fragment output
+(TEV shader alpha/texture). Danny's side: pull, rebuild, run ~10s,
+send the new log. Linux build verified after the change (the first
+attempt failed to compile: `size_t` undeclared in legacy_gl.h — fixed
+by including `<stddef.h>`).
