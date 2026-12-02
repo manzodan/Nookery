@@ -662,11 +662,21 @@ if (NOOKERY_RENDERER STREQUAL "legacy-gl")
         imgui
         imgui_backends_gl
     )
-    # TEV shaders are loaded CWD-relative ("shaders/default.vert"); copy
-    # them next to the executable, like the res/ tree.
+    # TEV shaders are loaded relative to the CWD, the executable directory,
+    # or (macOS bundle) the Resources directory (see load_shader in
+    # legacy_gl_gx_tev.c). On macOS they MUST go in Resources: a bundle's
+    # Contents/MacOS directory is the code directory, and codesign refuses
+    # to sign a bundle with an unsigned data file there ("code object is not
+    # signed at all", seen 2026-12-02 on the Mac mini build at [4770/4770]).
+    # Upstream does the same for res/ (ACGC_RESOURCE_DEST).
+    if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set(LEGACY_GL_SHADER_DEST "$<TARGET_BUNDLE_CONTENT_DIR:acgc>/Resources/shaders")
+    else ()
+        set(LEGACY_GL_SHADER_DEST "$<TARGET_FILE_DIR:acgc>/shaders")
+    endif ()
     add_custom_command(TARGET acgc POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${PC_ROOT}/legacy-gl/shaders" "$<TARGET_FILE_DIR:acgc>/shaders"
+            "${PC_ROOT}/legacy-gl/shaders" "${LEGACY_GL_SHADER_DEST}"
         COMMENT "Copying legacy-gl shaders"
         VERBATIM
     )

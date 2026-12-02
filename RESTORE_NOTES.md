@@ -671,3 +671,41 @@ unrestored files), not UI-backend issues. All six are now implemented:
 - UI rendering (RmlUi/ImGui) in the legacy-gl build — implemented in
   Stage 5; runtime correctness still unverified (no disc image), see
   Stage 5 open items.
+
+## Stage 5 follow-up — macOS codesign failure (2026-12-02)
+
+Danny's Mac mini build (Mid 2011, Monterey, clang-20) reached [4769/4770]
+— everything compiled and linked — then failed at the last step, the
+post-build ad-hoc codesign:
+
+    Nookery.app: code object is not signed at all
+    In subcomponent: .../Nookery.app/Contents/MacOS/shaders/default.vert
+
+Cause: the Stage 5 CMake copied the TEV shaders to
+`$<TARGET_FILE_DIR:acgc>/shaders`, which on macOS is
+`Contents/MacOS/shaders` — the bundle's code directory. codesign treats
+files there as code objects that must be signed, and a `.vert` text file
+cannot be signed. Upstream avoids this: `res/` goes to
+`Contents/Resources/res` on Darwin (`ACGC_RESOURCE_DEST`). The 125
+`ld: warning: object file ... built for newer macOS version (13.1) than
+being linked (12.0)` lines in the same log are harmless noise from the
+nod library.
+
+Fix (commit on `legacy-gl-restore`, pushed to the fork as a snapshot):
+- CMake: on Darwin, copy shaders to
+  `$<TARGET_BUNDLE_CONTENT_DIR:acgc>/Resources/shaders`; other platforms
+  unchanged (`$<TARGET_FILE_DIR:acgc>/shaders`).
+- `pc/legacy-gl/legacy_gl_gx_tev.c` `load_shader()` now tries, in order:
+  CWD-relative `shaders/<file>`, `pc_platform_base_path("shaders/<file>")`
+  (executable directory, SDL_GetBasePath), and
+  `pc_platform_base_path("../Resources/shaders/<file>")` (macOS bundle
+  Resources). `pc_platform.h` was already included via
+  `legacy_gl_gx_internal.h`.
+- Verified on Linux: reconfigure + incremental `cmake --build
+  build/legacy-gl --target acgc` → `[100%] Built target acgc`.
+- Danny's side: `git pull` on the `legacy-gl-restore` branch, re-run
+  configure, rebuild (incremental — only the TEV file relinks, minutes
+  not hours), then run. The macOS codesign step itself is only verifiable
+  on his Mac.
+- macOS build — blocked (no macOS host).
+- Gameplay test — blocked (no GAFE01 disc image).

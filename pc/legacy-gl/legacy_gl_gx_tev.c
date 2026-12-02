@@ -32,13 +32,32 @@ static char* load_text_file(const char* path) {
 }
 
 static char* load_shader(const char* filename) {
+    /* Candidates, in order: CWD-relative (historical), the executable
+     * directory (SDL_GetBasePath via pc_platform_base_path), and the macOS
+     * bundle's Resources directory. The last one matters on macOS: the
+     * shaders are copied to Contents/Resources/shaders, because a data file
+     * in Contents/MacOS breaks codesign ("code object is not signed at
+     * all"). pc_platform.h comes in via legacy_gl_gx_internal.h. */
     char path[512];
+    char base[512];
     snprintf(path, sizeof(path), "shaders/%s", filename);
     char* src = load_text_file(path);
+    if (!src && pc_platform_base_path(path, base, sizeof(base))) {
+        snprintf(path, sizeof(path), "%s", base);
+        src = load_text_file(path);
+    }
+    if (!src) {
+        char rel[512];
+        snprintf(rel, sizeof(rel), "../Resources/shaders/%s", filename);
+        if (pc_platform_base_path(rel, base, sizeof(base))) {
+            snprintf(path, sizeof(path), "%s", base);
+            src = load_text_file(path);
+        }
+    }
     if (src) {
         printf("[PC/TEV] Loaded shader: %s\n", path);
     } else {
-        fprintf(stderr, "FATAL: Could not load shader: %s\n", path);
+        fprintf(stderr, "FATAL: Could not load shader: %s\n", filename);
     }
     return src;
 }
@@ -556,7 +575,8 @@ void pc_gx_tev_init(void) {
     if (!vs_src || !fs_src) {
         fprintf(stderr, "FATAL: Shader files missing from shaders/ directory.\n"
                         "Expected: shaders/default.vert and shaders/default.frag\n"
-                        "Make sure shader files are next to the executable.\n");
+                        "Make sure the shaders are next to the executable (or, on macOS,\n"
+                        "in the app bundle's Resources/shaders directory).\n");
         free(vs_src);
         free(fs_src);
         exit(1);
