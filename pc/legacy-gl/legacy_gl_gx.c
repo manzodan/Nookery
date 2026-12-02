@@ -505,7 +505,11 @@ void pc_gx_begin_frame(void) {
     pc_gx_viewport_state_invalidate();
 #endif
     glClearDepth(g_gx.clear_depth);
-    glClearColor(g_gx.clear_color[0], g_gx.clear_color[1], g_gx.clear_color[2], g_gx.clear_color[3]);
+    /* BLACK-SCREEN CANARY (temporary, remove after diagnosis): force the
+     * clear to magenta so a black screen proves the clear/swap path is
+     * broken rather than the draws. Original line kept below. */
+    glClearColor(1.0f, 0.0f, 1.0f, 1.0f);
+    /* glClearColor(g_gx.clear_color[0], g_gx.clear_color[1], g_gx.clear_color[2], g_gx.clear_color[3]); */
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     pc_profiler_add_time(PC_PROF_TIMER_GX_BEGIN, prof_start);
 }

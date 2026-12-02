@@ -760,3 +760,35 @@ clipped away; if both look normal, the fault is in fragment output
 send the new log. Linux build verified after the change (the first
 attempt failed to compile: `size_t` undeclared in legacy_gl.h — fixed
 by including `<stddef.h>`).
+
+GL-state result from Danny's run (log pasted 2026-12-02 17:57 EST):
+`gl: fbo=0 offscreen=0 vp=0,0,1366x768 scissor=0,2,1366x766
+scissor_test=1 clear=0.20,0.30,0.56,0.00` on the first sample, then
+clear=0,0,0,0. So the output path is NOT the fault: draws go to the
+default framebuffer, viewport and scissor cover the full window, and
+the clear runs with the game's colour. The draws reach the screen but
+produce no visible pixels — the fault is in the vertex/fragment side
+(projection/modelview uniforms, texture contents, TEV/alpha output, or
+depth). Static checks done and clean: begin_frame enables write masks
+and clears colour+depth; the TEV uber shader, variant cache and
+per-group uniform uploads look correct; the flush/draw path and the
+SDL GL context (3.3 core, double-buffered, 24-bit depth) are fine.
+
+Canary test (pushed to the fork, TEMPORARY — remove after diagnosis):
+clear forced to magenta in `pc_gx_begin_frame`, and `default.frag`
+early-returns solid green for every fragment, bypassing the whole
+TEV/alpha/fog chain. Readout: black = clear/swap broken; magenta =
+clear works but no fragments reach the screen (vertex/projection/
+depth/program side); green shapes on magenta = fragments reach the
+screen, fault is in TEV/alpha/texture output. Danny's side: pull,
+rebuild, run, report the screen colour (no log needed).
+
+Linux build note: this VM lost several -dev packages in a restart
+(dbus/dbus.h, Xcursor.h, Xfixes.h, GL/glx.h). The os-intent replay
+held the apt lock, so the needed headers were restored from the local
+archive cache with `dpkg -i` (libdbus-1-dev + xml-core, libxcursor-dev,
+libxi-dev, libxinerama-dev, libxkbcommon-x11-dev, libxrandr-dev,
+libxss-dev, libxxf86vm-dev, libxfixes-dev, libxrender-dev, libxtst-dev,
+libgl-dev, libglx-dev). Some are left in "unpacked" (unconfigured)
+dpkg state for missing deps — harmless for building, since only the
+header files matter.
