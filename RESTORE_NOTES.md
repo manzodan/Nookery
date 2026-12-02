@@ -719,3 +719,24 @@ Fix (commit on `legacy-gl-restore`, pushed to the fork as a snapshot):
   copying, so the stale directory can never survive a rebuild.
 - macOS build — blocked (no macOS host).
 - Gameplay test — blocked (no GAFE01 disc image).
+
+
+## Gameplay test — sound works, no video (2026-12-02)
+
+Danny booted the game from his CISO: the game runs (boot completes,
+archives mount, trademark screen, sound plays) but the screen stays
+black. The uploaded log (acgc-20261202-171832.log, 130 lines) contains
+no errors, warnings or GL failures at all, and ends at "bootloader
+end" — gameplay logs nothing per frame, so the log alone cannot tell
+whether frames run or geometry is submitted. F3 debug overlay did not
+open for him (on macOS F3 is Mission Control by default; Fn+F3 is the
+workaround — unconfirmed whether he tried it).
+
+Diagnostic added (commit on `legacy-gl-restore`, pushed to the fork):
+`ac_aurora_end_frame` now logs a `legacy-gl frame stats` line every 300
+frames (~5s at 60 FPS) with FPS, GX draw calls, emu64 commands,
+triangles, vertices, display lists and cull visible/rejected counts
+(`FrameLog`, category acgc::video). Triangles 0 = the game submits no
+geometry; triangles > 0 with a black screen = draws are discarded in
+the GL path. Danny's side: pull, rebuild, run the game ~10 seconds,
+send the new log.

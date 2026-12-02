@@ -97,6 +97,10 @@ static void pc_speedhack_toggle() {
     }
 }
 
+/* Frame-stats log (declared here, ahead of the frame functions that use
+ * it; the other log objects live further down the file). */
+constexpr borealis::Log FrameLog{"acgc::video"};
+
 bool ac_aurora_begin_frame() {
     ZoneScoped;
 
@@ -159,6 +163,30 @@ void ac_aurora_end_frame() {
         /* Render the RmlUi UI + ImGui debug overlay, then present the GL
          * back buffer (see pc/legacy-gl/legacy_gl.cpp). */
         pc_legacy_gl_end_frame();
+        /* Periodic frame stats for diagnosing a black screen with sound
+         * (2026-12-02, Mac mini): if triangles stay 0 the game submits no
+         * geometry; if they are > 0 while the screen stays black, the
+         * draws are being discarded somewhere in the GL path. Logged
+         * every 300 frames (~5s at 60 FPS) so the log file stays small. */
+        {
+            static int s_stat_frames = 0;
+            static Uint64 s_stat_start_ms = 0;
+            if (s_stat_start_ms == 0) {
+                s_stat_start_ms = SDL_GetTicks();
+            }
+            if (++s_stat_frames >= 300) {
+                const Uint64 now_ms = SDL_GetTicks();
+                const double secs = (double)(now_ms - s_stat_start_ms) / 1000.0;
+                FrameLog.info("legacy-gl frame stats: {:.1f} FPS, draw calls {}, emu64 cmds {}, triangles {}, vertices {}, display lists {}, cull visible/rejected {}/{}",
+                              secs > 0.0 ? (double)s_stat_frames / secs : 0.0,
+                              pc_gx_draw_call_count, pc_emu64_frame_cmds,
+                              pc_emu64_frame_tri_cmds, pc_emu64_frame_vtx_cmds,
+                              pc_emu64_frame_dl_cmds, pc_emu64_frame_cull_visible,
+                              pc_emu64_frame_cull_rejected);
+                s_stat_frames = 0;
+                s_stat_start_ms = now_ms;
+            }
+        }
 #else
         aurora_end_frame();
 #endif
