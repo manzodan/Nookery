@@ -945,6 +945,31 @@ void emu64::texconv_tile(u8* addr, u8* converted_addr, unsigned int wd, unsigned
                         converted_addr[5] = src[0];
                         converted_addr[6] = src[3];
                         converted_addr[7] = src[2];
+                    } else if (fmt == G_IM_FMT_CI) {
+                        /* 16-bit color-index: pass the raw BE texels through
+                         * unchanged; the renderer decodes them as GX_TF_C14X2
+                         * (14-bit index + TLUT). This mirrors the CI8/CI4
+                         * raw-copy path below — indices are not converted,
+                         * only the palette lookup happens, in the renderer.
+                         * Previously there was no branch here at all, so a
+                         * CI16 texture converted to nothing (transparent). */
+                        unsigned int x_ofs = (blk_x + y_ofs * wd) * sizeof(u16);
+                        unsigned int ofs = this->tmem_swap(x_ofs, line_siz);
+                        u8* src = addr + ofs;
+
+                        converted_addr[0] = src[0];
+                        converted_addr[1] = src[1];
+                        converted_addr[2] = src[2];
+                        converted_addr[3] = src[3];
+
+                        x_ofs += 4;
+                        ofs = this->tmem_swap(x_ofs, line_siz);
+                        src = addr + ofs;
+
+                        converted_addr[4] = src[0];
+                        converted_addr[5] = src[1];
+                        converted_addr[6] = src[2];
+                        converted_addr[7] = src[3];
                     }
 
                     converted_addr += 8;

@@ -3,6 +3,7 @@
 #include "legacy_gl_texture_pack.h"
 #include "legacy_gl_profiler.h"
 #include <dolphin/gx/GXEnum.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 static int pc_gx_tlut_force_be(void);
@@ -38,11 +39,16 @@ typedef struct {
 } TexCacheEntry;
 
 /* Bits-per-pixel for each GC texture format (8 for unknown as safe default) */
+/* Color-indexed formats all decode through a TLUT palette. */
+static int is_ci_format(u32 format) {
+    return format == GX_TF_C4 || format == GX_TF_C8 || format == GX_TF_C14X2;
+}
+
 static int gc_format_bpp(u32 format) {
     switch (format) {
         case GX_TF_I4: case GX_TF_C4: case GX_TF_CMPR: return 4;
         case GX_TF_I8: case GX_TF_IA4: case GX_TF_C8: return 8;
-        case GX_TF_IA8: case GX_TF_RGB565: case GX_TF_RGB5A3: return 16;
+        case GX_TF_IA8: case GX_TF_RGB565: case GX_TF_RGB5A3: case GX_TF_C14X2: return 16;
         case GX_TF_RGBA8: return 32;
         default: return 8;
     }
@@ -588,6 +594,33 @@ static void decode_CI8(const u8* src, u8* dst, int w, int h, const u8 palette[25
     }
 }
 
+/* C14X2: 4x4 blocks, 16bpp indexed. Each BE u16 texel holds a 14-bit
+ * palette index in its low 14 bits (Aurora: bswap(value) & 0x3fff).
+ * The N64 TLUT behind it has at most 256 entries, so indices are < 256
+ * in practice; guard the lookup so a larger index cannot read out of
+ * the 256-entry palette. Previously there was no C14X2 case at all, so
+ * these textures decoded to transparent black. */
+static void decode_C14X2(const u8* src, u8* dst, int w, int h, const u8 palette[256][4]) {
+    int bw = (w + 3) / 4, bh = (h + 3) / 4;
+    for (int by = 0; by < bh; by++) {
+        for (int bx = 0; bx < bw; bx++) {
+            for (int y = 0; y < 4; y++) {
+                for (int x = 0; x < 4; x++) {
+                    u16 val = (src[0] << 8) | src[1]; src += 2;
+                    int px = bx * 4 + x, py = by * 4 + y;
+                    if (px < w && py < h) {
+                        int ci = (int)(val & 0x3FFF);
+                        if (ci >= 256) ci &= 0xFF;
+                        int idx = (py * w + px) * 4;
+                        dst[idx] = palette[ci][0]; dst[idx+1] = palette[ci][1];
+                        dst[idx+2] = palette[ci][2]; dst[idx+3] = palette[ci][3];
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void decode_gc_texture(const void* src, u8* dst_rgba, int w, int h, u32 fmt,
                               const u8 palette[256][4]) {
     /* transparent fallback for unhandled formats */
@@ -603,6 +636,7 @@ static void decode_gc_texture(const void* src, u8* dst_rgba, int w, int h, u32 f
         case GX_TF_RGBA8:  decode_RGBA8((const u8*)src, dst_rgba, w, h); break;
         case GX_TF_C4:     decode_CI4((const u8*)src, dst_rgba, w, h, palette); break;
         case GX_TF_C8:     decode_CI8((const u8*)src, dst_rgba, w, h, palette); break;
+        case GX_TF_C14X2:  decode_C14X2((const u8*)src, dst_rgba, w, h, palette); break;
         case GX_TF_CMPR:   decode_CMPR((const u8*)src, dst_rgba, w, h); break;
         default:
             break;
@@ -621,14 +655,14 @@ static void pc_gx_load_tex_obj_impl(void* obj, u32 id) {
     int height = (int)o->height;
     u32 format = o->format;
     u32 wrap_s = o->wrap_s, wrap_t = o->wrap_t;
-    u32 tlut_key = (format == GX_TF_C4 || format == GX_TF_C8) ? o->tlut_name : 0xFFFFFFFF;
+    u32 tlut_key = is_ci_format(format) ? o->tlut_name : 0xFFFFFFFF;
     uintptr_t tlut_ptr_key = 0;
     u32 tlut_hash_key = 0;
     /* 1.0 has no texture_filtering setting (the legacy g_pc_settings field
      * is gone); honour the GX min-filter request as-is. */
     u32 filter_mode = o->min_filter;
 
-    if (format == GX_TF_C4 || format == GX_TF_C8) {
+    if (is_ci_format(format)) {
         int tlut_name = (int)o->tlut_name;
         if (tlut_name >= 0 && tlut_name < 16 && g_gx.tlut[tlut_name].data) {
             tlut_ptr_key = (uintptr_t)g_gx.tlut[tlut_name].data;
@@ -713,6 +747,20 @@ static void pc_gx_load_tex_obj_impl(void* obj, u32 id) {
 
     /* cache miss */
     tex_cache_misses++;
+
+    /* Diagnostic: log C14X2 (16-bit CI) uploads — these previously decoded
+     * to transparent and are the prime suspect for the missing ground and
+     * surroundings. Capped so a scene full of them cannot flood the log.
+     * This goes to stderr (Terminal), not the log file. */
+    if (format == GX_TF_C14X2) {
+        static int c14x2_logged = 0;
+        if (c14x2_logged < 32) {
+            c14x2_logged++;
+            fprintf(stderr, "[legacy-gl] tex upload C14X2: %dx%d tlut=%d\n",
+                    width, height, (int)o->tlut_name);
+        }
+    }
+
     pc_gx_draw_pending();
 
     /* try texture pack replacement before decoding */
@@ -720,7 +768,7 @@ static void pc_gx_load_tex_obj_impl(void* obj, u32 id) {
         const void* tp_tlut = NULL;
         int tp_tlut_entries = 0;
         int tp_tlut_is_be = 1;
-        if ((format == GX_TF_C4 || format == GX_TF_C8)) {
+        if (is_ci_format(format)) {
             int tlut_name = (int)o->tlut_name;
             if (tlut_name >= 0 && tlut_name < 16 && g_gx.tlut[tlut_name].data) {
                 tp_tlut = g_gx.tlut[tlut_name].data;
@@ -777,7 +825,7 @@ static void pc_gx_load_tex_obj_impl(void* obj, u32 id) {
         u8* rgba = (u8*)malloc(width * height * 4);
         if (rgba) {
             u8 palette[256][4];
-            if (format == GX_TF_C4 || format == GX_TF_C8) {
+            if (is_ci_format(format)) {
                 int tlut_name = (int)o->tlut_name;
                 if (tlut_name >= 0 && tlut_name < 16 && g_gx.tlut[tlut_name].data) {
                     build_palette(g_gx.tlut[tlut_name].data,

@@ -1055,3 +1055,30 @@ in place as a safety net: it stops calling the probe once the
 framebuffer is complete, so it costs nothing after frame 1. The
 frame-stats / present / macos diagnostics stay in place too until
 gameplay is verified.
+
+Visuals after the black-screen fix (2026-12-03 ~10:20 EST):
+Danny's screenshot from the title screen shows textures rendering
+(cherry-blossom tree, station building, characters all textured) but
+the ground is completely missing and black angular shards float where
+surroundings should be. Audit (read-only, no files changed) found the
+core draw code diffs clean against 0.9.3, and ranked the causes:
+1. 16-bit CI textures (GX_TF_C14X2, 0xA) had NO decode anywhere: emu64
+   texconv_tile had no G_IM_FMT_CI branch for 16-bit (so the converted
+   buffer was never written), and the renderer's decode_gc_texture had
+   no C14X2 case (so it uploaded as transparent black). Objects using
+   alpha-compare vanish entirely (the ground); objects without it
+   render as opaque black shards. This gap existed on 0.9.3 too.
+2. Texture-cache partial-hash false hit (stale/wrong image).
+3. The new GXBeginIndexed path mis-drawing a class of geometry.
+4. Stale GL program after RmlUi/ImGui (demoted: stable, not flickering).
+5. A 64-bit emu64 pointer/size issue feeding the renderer (out of scope).
+Fix implemented for (1): emu64 texconv_tile now passes raw BE CI16
+texels through (mirroring CI8/CI4), and the renderer gains
+decode_C14X2 (4x4 blocks, 16bpp, BE u16, index = val & 0x3FFF per
+Aurora's own C14X2 handling in extern/aurora/lib/gx/texture.cpp,
+guarded to the 256-entry palette), C14X2 in gc_format_bpp (16), the
+TLUT gates extended to C14X2 via a new is_ci_format() helper, and a
+capped stderr log of C14X2 uploads so Danny's Terminal shows whether
+format 0xA is actually used. If the ground still does not reappear
+and no C14X2 lines appear, the next step is (3): force GXBeginIndexed
+to fall back to the direct path.
