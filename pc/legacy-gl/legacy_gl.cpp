@@ -123,35 +123,27 @@ void pc_legacy_gl_begin_frame(void) {
      * re-run the repair. So re-check every frame and re-run the repair
      * whenever the framebuffer is incomplete. The steady-state cost is
      * one status query per frame; the repair itself only runs while the
-     * framebuffer is broken. A consecutive-failure cap stops the loop if
-     * the repair genuinely cannot fix it (logs once), and the counter
-     * resets on every success. */
+     * framebuffer is broken. Never give up: a resize can leave the
+     * framebuffer incomplete for many frames, and giving up after 600
+     * would leave the screen black for good. The counter only drives
+     * the log line. */
     {
         static int s_drawable_fails = 0;
-        static bool s_drawable_gave_up = false;
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-            if (s_drawable_fails < 600) {
-                ++s_drawable_fails;
-                char diag[640];
-                if (pc_legacy_gl_macos_drawable_diag(aurora_get_window(), diag,
-                                                     sizeof(diag))) {
-                    std::fprintf(stderr,
-                                 "[legacy-gl] drawable fixed after %d frame(s)\n",
-                                 s_drawable_fails);
-                    s_drawable_fails = 0;
-                    s_drawable_gave_up = false;
-                } else if (s_drawable_fails == 1) {
-                    std::fprintf(stderr, "[legacy-gl] drawable repair: %s\n",
-                                 diag);
-                }
-            } else if (!s_drawable_gave_up) {
-                s_drawable_gave_up = true;
+            ++s_drawable_fails;
+            char diag[640];
+            if (pc_legacy_gl_macos_drawable_diag(aurora_get_window(), diag,
+                                                 sizeof(diag))) {
                 std::fprintf(stderr,
-                             "[legacy-gl] drawable repair gave up after 600 frames\n");
+                             "[legacy-gl] drawable fixed after %d frame(s)\n",
+                             s_drawable_fails);
+                s_drawable_fails = 0;
+            } else if (s_drawable_fails == 1) {
+                std::fprintf(stderr, "[legacy-gl] drawable repair: %s\n",
+                             diag);
             }
         } else {
             s_drawable_fails = 0;
-            s_drawable_gave_up = false;
         }
     }
 #endif
