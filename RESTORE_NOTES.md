@@ -1235,3 +1235,39 @@ missing/wrong = H-B3 (bad indices) or the matrix stack itself.
 The CULLDL no-op, the direct-path fallback and the VTX/DL logging
 stay in place for this test (they were already live in the last
 run, so the only new variable is the flag copy).
+
+H-B2 test result + revert (2026-12-03 ~17:15 EST):
+Danny ran the flag-copy build: ground STILL missing. So H-B2
+(stale matrix at vertex load) is DEAD. The flag-copy is reverted
+here (back to forcing SHARED, the 0.9.3 behaviour) — leaving it in
+would only add noise, and it activates set_position's in-place
+transform path for NONSHARED vertices, which mutates the stored
+position and could double-transform a vertex drawn more than once.
+Also checked while investigating: the renderer's quad->triangle
+index buffer is correct (0,1,2, 0,2,3 per quad), so the ground
+being drawn as quads is not the conversion. Ruled out so far:
+C14X2 textures, indexed geometry, alpha/fragment, CULLDL, DL
+validation skips, vertex data from a wrong address, stale matrix
+at load. Remaining: H-B3 (packed quad/tri index mis-extraction —
+weakest, code identical to 0.9.3), the deferred-pending draw path,
+or a strip/fan handling difference. Danny is (fairly) asking
+whether it is worth continuing; the next step is his call.
+
+H-B3 index logging (2026-12-03 ~17:25 EST):
+Danny chose to keep going. H-B2 is dead and reverted (back to
+forcing SHARED). The quad->triangle index buffer was verified
+correct (0,1,2, 0,2,3), and the Gquad0/Gtri1 struct layouts were
+re-checked against the N64 big-endian command format and the
+little-endian bitfield allocation — both look right on paper.
+This change adds capped logging only (no behaviour change beyond
+the H-B2 revert): dl_G_TRI1 logs the first 10 triangles and
+dl_G_QUAD logs the first 10 quads, each with the raw command words
+(w0/w1) and the extracted indices. The ground is likely drawn as
+quads while trees/characters are triangles, so if the quad index
+extraction is wrong the ground is garbled while triangles are
+fine. Readout: a bad v3 (or any index > 31, the vertex-buffer
+size) on the QUAD lines, with the TRI1 lines sane, is the smoking
+gun for H-B3; all indices sane = the indices are fine, so the
+fault is in the transform at draw time or the renderer's deferred
+draw path — next step is logging the positions set_position
+passes to the GL.
