@@ -983,3 +983,21 @@ CMakeLists and must be removed in a real git push. The .m itself cannot
 be compile-checked on Linux (Apple-only, excluded there); it uses only
 the OBJC language SDL already compiles in this exact build, so the
 remaining risk is low, but it is unverified until Danny's build runs.
+
+CORRECTION 2 — the .m probe broke configure (2026-12-02 ~23:19 EST):
+after wiping all build files, Danny's fresh configure failed at
+generate with CMAKE_OBJC_COMPILE_OBJECT / ARCHIVE_CREATE /
+ARCHIVE_FINISH unset — CMake could not set up Objective-C compiling
+at all. The .m was the only new thing in the fresh configure, so it
+is the prime suspect, but that is not proven: if the configure still
+fails after this change, the fault is in SDL's own OBJC setup and the
+full configure log is needed. The probe is now plain C
+(pc/legacy-gl/legacy_gl_macos_diag.c): it talks to AppKit through the
+Objective-C runtime (objc_msgSend with explicit casts, class_getName
+instead of NSString, pthread_main_np instead of blocks/dispatch), so
+the build needs NO OBJC/OBJCXX language support for this file. The
+.m was deleted locally; the fork still carries the orphaned .mm and
+.m (snapshot pushes cannot delete files) — both unreferenced. The .c
+cannot be compile-checked on Linux (Apple-only headers); it uses only
+well-known runtime APIs, but it is unverified until Danny's build
+runs.

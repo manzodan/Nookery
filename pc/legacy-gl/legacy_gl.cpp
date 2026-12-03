@@ -116,7 +116,7 @@ void pc_legacy_gl_begin_frame(void) {
 #ifdef __APPLE__
     /* Drawable repair loop (2026-12-02): the default framebuffer reports
      * GL_FRAMEBUFFER_UNDEFINED on this Mac, so the context has no
-     * drawable. The probe in legacy_gl_macos_diag.mm re-attaches the
+     * drawable. The probe in legacy_gl_macos_diag.c re-attaches the
      * context's view and updates it; run it at the start of each frame
      * until the framebuffer is complete (or 600 frames have passed), so a
      * fix that only takes effect after the window is displayed is still
