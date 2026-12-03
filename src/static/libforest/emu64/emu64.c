@@ -2980,6 +2980,17 @@ void emu64::setup_1tri_2tri_1quad(unsigned int vtx_idx) {
 #ifdef TARGET_PC
 bool emu64::pc_draw_preprocessed_geometry(const Gfx* source, u32 command_count,
                                           u32 vertex_count) {
+    /* Diagnostic fallback (2026-12-03): the indexed path (GXBeginIndexed)
+     * is new in the restore and unproven against 0.9.3. The title screen
+     * renders directly-drawn geometry (characters, tree, signs) but the
+     * ground and surroundings — mostly 1tri/2tri/1quad geometry routed
+     * here — are missing or black, and no C14X2 textures were uploaded,
+     * so the texture-format theory is out. Force the direct path (the
+     * 0.9.3-proven GXBegin/GXEnd route in draw_1tri_2tri_1quad) to test
+     * whether the indexed path is the cause. If the surroundings come
+     * back, the indexed path has a real bug to fix; if not, the fault is
+     * elsewhere. Remove this once the indexed path is validated/fixed. */
+    return false;
     if (source == nullptr || command_count == 0 || vertex_count == 0 ||
         aflags[AFLAGS_WIREFRAME] != 0 || aflags[AFLAGS_MAX_POLYGONS] != 0 ||
         aflags[AFLAGS_MIN_POLYGONS] != 0) {

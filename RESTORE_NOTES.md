@@ -1095,3 +1095,25 @@ while the framebuffer is broken. A 600-consecutive-failure cap stops the
 loop if the repair genuinely cannot fix it (logs once), and the counter
 resets on every success. The probe itself only repairs when the
 framebuffer is incomplete, so re-running it is safe.
+
+Indexed-path fallback (2026-12-03 ~12:45 EST):
+Danny's full run (acgc-20261203-124321.log) shows NO "[legacy-gl] tex
+upload C14X2" lines at all, and the ground/surroundings are still
+missing with black shards. That kills the C14X2 theory IF the binary
+is current (still to confirm via git log — if the pull did not bring
+in f3003271/2b740e28, the fix was never in the binary and the missing
+log lines prove nothing). The remaining prime suspect is the new
+GXBeginIndexed path (H3): pc_draw_preprocessed_geometry routes most
+1tri/2tri/1quad geometry through it, and it cannot be validated
+against 0.9.3. The flush logic traces correct on paper (draw_pending
+memmoves the batch's verts to buffer start before the indexed
+glDrawElements, so the 0-based indices match), but that is not proof.
+Diagnostic: pc_draw_preprocessed_geometry now returns false at the
+top, forcing all geometry through the 0.9.3-proven direct
+GXBegin/GXEnd path in draw_1tri_2tri_1quad. If the surroundings come
+back, the indexed path has a real bug; if not, the fault is elsewhere
+(H2 cache false hit, H5 emu64 pointer/size). Remove the forced return
+once the indexed path is validated or fixed. NOTE: this commit is
+built but NOT YET PUSHED — push only after Danny confirms the pull
+brought in the C14X2/resize fixes, so the two questions do not get
+muddled.
