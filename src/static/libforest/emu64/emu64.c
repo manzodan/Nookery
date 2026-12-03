@@ -2489,9 +2489,14 @@ void emu64::zmode() {
 void emu64::cullmode() {
     GXCullMode cullmode;
     if (aflags[AFLAGS_SET_CULLMODE] == 0) {
-        /* N64 and GX front/back cull bits are inverted. */
-        cullmode = (GXCullMode)(((this->geometry_mode >> 8) & (G_CULL_FRONT >> 8)) |
-                                ((this->geometry_mode >> 10) & (G_CULL_BACK >> 10)));
+        /* Direct mapping (2026-12-03): N64 and GL front faces agree in NDC
+         * (both CCW), so N64 BACK culls GL BACK and N64 FRONT culls GL FRONT.
+         * The previous code inverted the bits, which culled the faces the game
+         * wants shown — the ground (drawn with G_CULL_BACK) vanished while
+         * unculled objects (trees, characters) still rendered. */
+        cullmode = GX_CULL_NONE;
+        if (this->geometry_mode & G_CULL_FRONT) cullmode = (GXCullMode)(cullmode | GX_CULL_FRONT);
+        if (this->geometry_mode & G_CULL_BACK) cullmode = (GXCullMode)(cullmode | GX_CULL_BACK);
     } else if (aflags[AFLAGS_SET_CULLMODE] == 1) { /* Inverse mapping mode */
         switch (this->geometry_mode & G_CULL_BOTH) {
             case G_CULL_FRONT:
@@ -2980,17 +2985,6 @@ void emu64::setup_1tri_2tri_1quad(unsigned int vtx_idx) {
 #ifdef TARGET_PC
 bool emu64::pc_draw_preprocessed_geometry(const Gfx* source, u32 command_count,
                                           u32 vertex_count) {
-    /* Diagnostic fallback (2026-12-03): the indexed path (GXBeginIndexed)
-     * is new in the restore and unproven against 0.9.3. The title screen
-     * renders directly-drawn geometry (characters, tree, signs) but the
-     * ground and surroundings — mostly 1tri/2tri/1quad geometry routed
-     * here — are missing or black, and no C14X2 textures were uploaded,
-     * so the texture-format theory is out. Force the direct path (the
-     * 0.9.3-proven GXBegin/GXEnd route in draw_1tri_2tri_1quad) to test
-     * whether the indexed path is the cause. If the surroundings come
-     * back, the indexed path has a real bug to fix; if not, the fault is
-     * elsewhere. Remove this once the indexed path is validated/fixed. */
-    return false;
     if (source == nullptr || command_count == 0 || vertex_count == 0 ||
         aflags[AFLAGS_WIREFRAME] != 0 || aflags[AFLAGS_MAX_POLYGONS] != 0 ||
         aflags[AFLAGS_MIN_POLYGONS] != 0) {
@@ -5482,19 +5476,6 @@ void emu64::dl_G_QUAD() {
 }
 
 void emu64::dl_G_CULLDL() {
-    /* Diagnostic no-op (2026-12-03): the ground is still missing after
-     * the C14X2 fix, the direct-geometry fallback and forcing opaque,
-     * so the fault is in geometry, not textures or fragments. CULLDL is
-     * the only mechanism that can remove a whole object, and the stats
-     * show objects being rejected (cull visible/rejected e.g. 5/4).
-     * If the ground appears with culling disabled, CULLDL was wrongly
-     * rejecting it (stale projection/projection_type, or a bad
-     * vstart/vend range) — then add logging of mask/vstart/vend and
-     * the first vertex's clip coords on the cull path to see why.
-     * If the ground is still missing, it is vertex data (bad segment/
-     * pointer in dl_G_VTX), not culling. Remove this early return once
-     * the real cause is found. */
-    return;
     f32 ox;
     f32 oy;
     f32 oz;

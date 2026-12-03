@@ -1271,3 +1271,40 @@ gun for H-B3; all indices sane = the indices are fine, so the
 fault is in the transform at draw time or the renderer's deferred
 draw path — next step is logging the positions set_position
 passes to the GL.
+
+## ROOT CAUSE FOUND — inverted backface-cull mapping (2026-12-03 evening)
+Danny sent his CISO, and Muse can now run the game on Linux
+(Xvfb + Mesa OpenGL 4.5, SDL_AUDIODRIVER=dummy — the VM has no
+audio device and the game stalls at the trademark without one).
+The bug reproduces exactly on Linux: same 50 VTX loads, same
+~250 triangles, same missing ground. The title screen is drawn
+mostly via dl_G_TRIN (packed 5-bit indices), which is why no
+TRI1/QUAD lines ever appeared — H-B3 (index extraction) is dead:
+the POLY_GET macros match the Gtrin bitfield struct exactly.
+Disabling backface culling entirely (g_pc_model_viewer_no_cull=1)
+made the ground appear on Linux — so the ground's triangles ARE
+submitted, but they are backface-culled. Root cause:
+emu64::cullmode() default branch (aflags SET_CULLMODE==0) inverted
+the N64->GX cull bits (N64 BACK -> GX FRONT, N64 FRONT -> GX BACK).
+N64 and GL front faces agree in NDC (both CCW), so the inversion
+culled the faces the game wants shown. The ground is drawn with
+G_CULL_BACK, so it vanished; trees/characters are drawn without
+culling (or with a mode that survives), so they still rendered.
+Fix (emu64.c, cullmode()): direct mapping — N64 BACK -> GX BACK,
+N64 FRONT -> GX FRONT, both -> GX_CULL_ALL, neither -> NONE.
+Verified on Linux with culling enabled: title screen shows the
+ground, dirt path, cliffs, trees, station and characters. The
+H3 forced-direct-path fallback and the CULLDL no-op were then
+removed (both diagnostics dead — indexed path and CULLDL
+exonerated), and the ground still renders with the indexed path
+and CULLDL restored (cull stats 7/2, triangles ~242). The
+force-opaque change was already reverted; the H-B2 flag-copy was
+already reverted. Remaining diagnostics in the code (remove in a
+cleanup pass once Danny confirms on his Mac): the C14X2 upload
+log, the VTX/DL/TRI1/QUAD logging, and the frame-stats / present /
+macos probe lines. Keep the drawable repair loop (it fixed the
+black screen) and the C14X2 decode fix (genuine, even though the
+title screen does not use that format). The Linux test path is:
+Xvfb :99, SDL_AUDIODRIVER=dummy, ./Nookery "<ciso>", screenshot
+with `DISPLAY=:99 import -window root`. Danny no longer needs to
+pull/rebuild for each test — Muse runs the game here.
