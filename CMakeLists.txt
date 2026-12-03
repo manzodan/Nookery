@@ -646,12 +646,13 @@ if (NOOKERY_RENDERER STREQUAL "legacy-gl")
         extern/aurora/lib/rmlui/ImageEffects.cpp
     )
     if (APPLE)
-        # macOS-only Objective-C++ probe for the black-screen drawable
-        # issue: inspects the NSView/NSOpenGLContext and attempts a
-        # re-attach (pc/legacy-gl/legacy_gl_macos_diag.mm). Not built on
-        # Linux, where the probe does not exist.
-        enable_language(OBJCXX)
-        target_sources(acgc PRIVATE pc/legacy-gl/legacy_gl_macos_diag.mm)
+        # macOS-only Objective-C++ drawable probe. It lives in its own
+        # subdirectory so enable_language(OBJCXX) cannot leak into SDL's
+        # build: enabling OBJCXX at the top level made CMake compile
+        # SDL's .m files with -std=gnu++20, which clang rejects for
+        # Objective-C (broke Danny's build 2026-12-02).
+        add_subdirectory(pc/legacy-gl)
+        target_link_libraries(acgc PRIVATE legacy_gl_macos_diag)
     endif()
     # legacy_gl_gbi_runtime.c is restored for reference but NOT compiled:
     # no caller in the renderer; the uintptr_t Gwords sidecar supersedes it.

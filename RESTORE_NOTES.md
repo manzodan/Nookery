@@ -935,3 +935,13 @@ frame until the default framebuffer is complete, capped at 600 frames.
 The probe itself still runs once at frame 300 for the report. If the
 repair takes effect, the screen should change mid-run (magenta first —
 the canary — then the game once the canary is reverted).
+
+Build breakage caused by the probe wiring (2026-12-02 ~19:35 EST):
+enabling OBJCXX at the top level made CMake compile SDL's .m files
+with -std=gnu++20, which clang rejects for Objective-C
+(SDL_camera_coremedia.m failed). Fixed the same day: the probe now
+lives in its own subdirectory (pc/legacy-gl/CMakeLists.txt) with
+enable_language(OBJCXX) scoped there, built as a small static library
+legacy_gl_macos_diag linked into acgc; the top level only does
+add_subdirectory(pc/legacy-gl) under if(APPLE). Linux build verified
+clean after the fix (the subdir is never added on Linux).
