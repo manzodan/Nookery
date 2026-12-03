@@ -1012,3 +1012,12 @@ warnings on CGLGetVirtualScreen/CGLGetParameter are harmless (the
 whole legacy GL path uses deprecated OpenGL on macOS). This run also
 proved the plain-C rewrite fixed the configure: the build reached
 [714/4772], past SDL and everything that failed before.
+
+Link fix (2026-12-03 ~09:30 EST): the build compiled fully but the
+final link failed with undefined CGLGetCurrentContext /
+CGLGetParameter / CGLGetVirtualScreen. The probe calls those CGL
+functions directly (not through glad, which only loads GL entry points
+at runtime), and nothing linked the OpenGL framework. Fixed by adding
+"-framework OpenGL" to legacy_gl_macos_diag's link libraries
+(Apple-only; the framework link is not exercised by the Linux build).
+Danny's next rebuild resumes at the link step.

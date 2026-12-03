@@ -18,4 +18,10 @@ target_include_directories(legacy_gl_macos_diag PRIVATE
 # SDL headers (SDL_GetWindowProperties /
 # SDL_PROP_WINDOW_COCOA_WINDOW_POINTER). AURORA_SDL3_TARGET is the SDL
 # target Aurora's build provides (see the top-level CMakeLists).
-target_link_libraries(legacy_gl_macos_diag PRIVATE ${AURORA_SDL3_TARGET})
+# The probe calls CGLGetCurrentContext / CGLGetParameter /
+# CGLGetVirtualScreen directly (not through glad, which only loads GL
+# entry points at runtime), so the OpenGL framework must be linked —
+# without it the final link fails with undefined CGL symbols.
+target_link_libraries(legacy_gl_macos_diag PRIVATE
+    ${AURORA_SDL3_TARGET}
+    "-framework OpenGL")
