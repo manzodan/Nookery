@@ -350,6 +350,17 @@ void main() {
         writeToReg(result, u_tev_out[s], prev, r0, r1, r2);
     }
 
+    /* DIAGNOSTIC (2026-12-03): force opaque. The ground and surroundings
+     * are still missing after the C14X2 fix (no such textures used) and
+     * after forcing the direct geometry path, so the fault may be in the
+     * fragment output, not the geometry: if their textures decode to
+     * alpha=0, the alpha compare below discards them (invisible ground)
+     * or they show as flat black (the shards). Forcing alpha to 1.0
+     * makes everything opaque — if the ground appears (textured or even
+     * black), it is a texture-alpha problem; if it is still missing, it
+     * is geometry/culling. Remove once the real cause is found. */
+    prev.a = 1.0;
+
     /* Alpha compare */
     if (u_alpha_ctrl.x != 7 || u_alpha_ctrl.z != 7) {
         float ref0 = float(u_alpha_refs.x) / 255.0;

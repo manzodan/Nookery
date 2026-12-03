@@ -1117,3 +1117,20 @@ once the indexed path is validated or fixed. NOTE: this commit is
 built but NOT YET PUSHED — push only after Danny confirms the pull
 brought in the C14X2/resize fixes, so the two questions do not get
 muddled.
+
+Force-opaque diagnostic (2026-12-03 ~13:36 EST):
+Danny ran the direct-path build and reports "same thing" — ground
+still missing, black shards still there (screenshot 13:35). H3 is dead
+IF that binary is current (36d6a1df — still to confirm via git log).
+That leaves the fragment side: if the ground/shards' textures decode
+to alpha=0, the alpha compare discards them (invisible ground) or
+they show as flat black (shards), while textured objects (trees,
+signs) render fine. Diagnostic: default.frag now forces prev.a = 1.0
+before the alpha compare, making everything opaque. Readout: ground
+appears (textured or even black) = texture-alpha problem, then log
+texture uploads to find which format/palette decodes transparent;
+ground still missing = geometry/culling, not fragments. Remove the
+forced alpha once the real cause is found. NOTE: this change is built
+but NOT YET PUSHED — push only after Danny confirms he ran the H3
+build (36d6a1df at the top of git log), so the two tests do not get
+muddled.
