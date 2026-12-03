@@ -3633,6 +3633,13 @@ void emu64::dl_G_DL(void) {
     this->work_ptr = (void*)this->seg2k0(target_address);
 #ifdef TARGET_PC
     if (this->work_ptr == NULL) {
+        /* Diagnostic log (2026-12-03): CULLDL is ruled out, so a DL
+         * skipped here is a candidate for the missing ground (H-A2). */
+        static int s_dl_reject_log = 0;
+        if (s_dl_reject_log < 10) {
+            printf("[legacy-gl] DL REJECT #%d: target_addr=0x%llx reason=NULL work_ptr\n",
+                   ++s_dl_reject_log, (unsigned long long)target_address);
+        }
         return;
     }
     {
@@ -3643,6 +3650,12 @@ void emu64::dl_G_DL(void) {
             u8 first_opcode = (u8)((target->words.w0 >> 24) & 0xFF);
             u8 first_idx = first_opcode - G_FIRST_CMD;
             if (first_idx >= NUM_COMMANDS) {
+                static int s_dl_badop_log = 0;
+                if (s_dl_badop_log < 10) {
+                    printf("[legacy-gl] DL REJECT #%d: target_addr=0x%llx first_opcode=0x%02x first_idx=%u\n",
+                           ++s_dl_badop_log, (unsigned long long)target_address,
+                           first_opcode, first_idx);
+                }
                 return;
             }
         }
@@ -4842,6 +4855,32 @@ void emu64::dl_G_VTX() {
 
     if (this->disable_polygons == false) {
         Vtx* vtx_p = (Vtx*)this->seg2k0(vertex_address);
+        /* Diagnostic log (2026-12-03): CULLDL is ruled out (ground still
+         * missing with culling disabled, cull counters 0/0), so the next
+         * suspects are a DL skipped by validation (H-A2, logged in
+         * dl_G_DL) and vertex data loaded from a wrong address (H-A3:
+         * a 32-bit truncation via the _GBI_GET_POINTER w1 fallback, or
+         * a bad segment base — garbage positions explain both the
+         * missing ground and the garbled coloured triangles). Log the
+         * first 50 vertex loads with the source address, the resolved
+         * pointer and the first vertex's raw position, so a truncated
+         * pointer or wild/zero positions stand out against the good
+         * loads (trees, characters). */
+        {
+            static int s_vtx_log_count = 0;
+            if (s_vtx_log_count < 50) {
+                ++s_vtx_log_count;
+                if (vtx_p == NULL) {
+                    printf("[legacy-gl] VTX LOAD #%d: addr=0x%llx ptr=NULL n=%u v0=%u\n",
+                           s_vtx_log_count, (unsigned long long)vertex_address, n, v0);
+                } else {
+                    printf("[legacy-gl] VTX LOAD #%d: addr=0x%llx ptr=%p n=%u v0=%u first=(%d,%d,%d)\n",
+                           s_vtx_log_count, (unsigned long long)vertex_address,
+                           (void*)vtx_p, n, v0,
+                           vtx_p[0].n.ob[0], vtx_p[0].n.ob[1], vtx_p[0].n.ob[2]);
+                }
+            }
+        }
 #ifdef TARGET_PC
         if (vtx_p == NULL) {
             EMU64_TIMED_SEGMENT_END(spvertex_time);

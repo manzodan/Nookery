@@ -1174,3 +1174,29 @@ cull path to see why. (2) If the ground is still missing, log
 vertex_address + resolved pointer + first positions in dl_G_VTX
 (H-A3/H-B1). (3) Only then the AFLAGS_FORCE_VTX_FLAG_COPY flip
 (H-B2) and the set_position4 index log (H-B3).
+
+Vertex/DL logging (2026-12-03 ~15:00 EST):
+Danny ran the CULLDL no-op build: ground STILL missing, and the
+stats line proves the test was live (cull visible/rejected 0/0 —
+nothing is being culled). So H-A1 (CULLDL) is DEAD. The CULLDL
+no-op stays in place for now (harmless; it only draws off-screen
+objects too) and will be removed once the real cause is found.
+Remaining suspects from the audit, in order: (H-A2) dl_G_DL
+validation silently skips a DL whose pointer resolves to garbage;
+(H-A3/B1) vertex data loaded from a wrong address (32-bit
+truncation via the _GBI_GET_POINTER w1 fallback, or a bad segment
+base) — garbage positions explain both the missing ground and the
+garbled coloured triangles; (H-B2) shared/nonshared
+misclassification (vertices pre-transformed by a stale matrix);
+(H-B3) packed quad/tri index mis-extraction (weakest).
+This change adds capped logging only (no behaviour change):
+- dl_G_DL: logs the first 10 rejections (NULL work_ptr, or a bad
+  first opcode) with the target address and first opcode.
+- dl_G_VTX: logs the first 50 vertex loads with the source address,
+  the resolved pointer, n, v0, and the first vertex's raw position
+  (ob[0..2]). A truncated pointer (low 4 GiB) or wild/zero first
+  positions on the ground's loads, standing out against the good
+  loads (trees, characters), is the smoking gun for H-A3.
+Readout: no DL REJECT lines and all VTX LOAD lines sane = vertex
+data is fine, so the fault is H-B2 (stale matrix at load) or H-B3
+(bad indices) — next test is the AFLAGS_FORCE_VTX_FLAG_COPY flip.
