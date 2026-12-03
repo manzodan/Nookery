@@ -190,7 +190,10 @@ int pc_legacy_gl_macos_drawable_diag(void *sdl_window, char *buf,
         ctx_view_is_cv = (ctx_view && ctx_view == content_view) ? 1 : 0;
         cgl = CGLGetCurrentContext();
         if (cgl) {
-            vscreen = CGLGetVirtualScreen(cgl);
+            GLint scr = -1;
+            if (CGLGetVirtualScreen(cgl, &scr) == kCGLNoError) {
+                vscreen = (int)scr;
+            }
             rid = -1;
             if (CGLGetParameter(cgl, kCGLCPCurrentRendererID, &rid) ==
                 kCGLNoError) {

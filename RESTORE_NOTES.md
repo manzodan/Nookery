@@ -1001,3 +1001,14 @@ the build needs NO OBJC/OBJCXX language support for this file. The
 cannot be compile-checked on Linux (Apple-only headers); it uses only
 well-known runtime APIs, but it is unverified until Danny's build
 runs.
+
+One-line probe fix (2026-12-02 ~23:44 EST): the plain-C probe failed
+to compile on Danny's Mac at [714/4772] — CGLGetVirtualScreen takes
+two arguments (ctx, GLint *screen) and returns a CGLError, but the
+code called it with one argument as if it returned the screen number
+(same bug was in the .mm, never compiled on macOS, so it was never
+caught). Fixed to pass &scr and check the return. The deprecation
+warnings on CGLGetVirtualScreen/CGLGetParameter are harmless (the
+whole legacy GL path uses deprecated OpenGL on macOS). This run also
+proved the plain-C rewrite fixed the configure: the build reached
+[714/4772], past SDL and everything that failed before.
