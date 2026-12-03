@@ -179,7 +179,12 @@ void ac_aurora_end_frame() {
                 const double secs = (double)(now_ms - s_stat_start_ms) / 1000.0;
                 char gl_state[256];
                 pc_gx_frame_diagnostics(gl_state, sizeof(gl_state));
-                char present_state[256];
+                /* 768, not 256: the macOS probe summary appended by
+                 * present_diagnostics is ~230 chars on its own, and a
+                 * 256-byte buffer cut it off mid-field (ctxViewIsCV),
+                 * hiding the fields that say whether the GL context is
+                 * attached to the window's content view. */
+                char present_state[768];
                 pc_legacy_gl_present_diagnostics(present_state, sizeof(present_state));
                 FrameLog.info("legacy-gl frame stats: {:.1f} FPS, draw calls {}, emu64 cmds {}, triangles {}, vertices {}, display lists {}, cull visible/rejected {}/{}; {}; {}",
                               secs > 0.0 ? (double)s_stat_frames / secs : 0.0,

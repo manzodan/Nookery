@@ -235,6 +235,11 @@ int pc_legacy_gl_macos_drawable_diag(void *sdl_window, char *buf,
                                               sel_registerName("release"));
             }
         }
+        /* clearDrawable detaches whatever (non-)drawable the context
+         * currently has, so the setView + update that follow establish
+         * a fresh one instead of re-attaching to a broken state. */
+        ((msg_send_void)objc_msgSend)(cur,
+                                      sel_registerName("clearDrawable"));
         ((msg_send_void_id)objc_msgSend)(cur, sel_registerName("setView:"),
                                          content_view);
         ((msg_send_void)objc_msgSend)(cur, sel_registerName("update"));

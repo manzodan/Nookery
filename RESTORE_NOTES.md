@@ -1021,3 +1021,19 @@ at runtime), and nothing linked the OpenGL framework. Fixed by adding
 "-framework OpenGL" to legacy_gl_macos_diag's link libraries
 (Apple-only; the framework link is not exercised by the Linux build).
 Danny's next rebuild resumes at the link step.
+
+Probe readout + stronger repair (2026-12-03 ~09:40 EST): Danny's run
+with snapshot bbec80cd finally exercised the two real fixes.
+renderer=software confirms fix 1 worked (no second GL context), and
+the probe showed a healthy view: contentView=SDL3View, wantsLayer=0,
+no subviews, no Metal subview, context current with a view set. But
+fb_status stayed 0x8219 — the repair (setView + update, ~300 attempts
+by frame 300) did NOT create a drawable. Two changes: (1) the stats
+line's present_state buffer was only 256 bytes, which cut the probe
+summary off mid-field (ctxViewIsCV) and hid fb_before/fb_after/
+repaired — enlarged to 768 in pc/src/aurora_main.cpp; (2) the repair
+now calls clearDrawable on the context before setView + update, which
+detaches the broken drawable so a fresh one is established. If the
+framebuffer is still missing after this, the full probe line will show
+whether the context is attached to a different view (ctxViewIsCV) and
+whether the reset changed anything (fb_after).
