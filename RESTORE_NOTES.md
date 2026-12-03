@@ -945,3 +945,41 @@ enable_language(OBJCXX) scoped there, built as a small static library
 legacy_gl_macos_diag linked into acgc; the top level only does
 add_subdirectory(pc/legacy-gl) under if(APPLE). Linux build verified
 clean after the fix (the subdir is never added on Linux).
+
+OBJCXX scoping fix did NOT unbreak Danny's build (2026-12-02 ~20:16
+EST): same SDL_camera_coremedia.m error after pulling the scoped fix.
+Cause: CMake's language enablement is sticky in the build directory —
+once enable_language(OBJCXX) ran at the top level, the build dir keeps
+compiling SDL's .m files as OBJCXX (clang++ -std=gnu++20 -x
+objective-c++ ... -x objective-c) across reconfigures even though the
+call is gone from CMakeLists.txt and the subdir scoping is correct.
+Remedy given to Danny: first try deleting only
+build/relwithdebinfo/CMakeCache.txt and reconfiguring with the clang-20
+command (ninja should reuse the existing .o files and only rebuild the
+affected ObjC files); if that rebuilds everything or fails, wipe the
+whole build/relwithdebinfo and reconfigure + rebuild from scratch
+(hours on 2 cores). The Aurora internal.hpp submodule fix is in the
+source tree, so it survives either wipe. Lesson: never
+enable_language(OBJCXX) (or any new language) at the top level of this
+repo; a poisoned build dir is the price, and only a fresh build dir (or
+cache wipe) clears it.
+
+CORRECTION — the OBJCXX scoping/stale-state theories were both wrong
+(2026-12-02 ~23:02 EST): Danny did a FULL wipe + fresh configure +
+rebuild and the SDL .m error STILL occurred at [310/4772]. A fresh
+build dir has no stale state, and the scoped subdirectory still runs
+enable_language(OBJCXX) during configure — the language is enabled
+build-wide at generate time, so SDL's .m files still compile as
+OBJCXX. The cache-wipe/full-wipe advice was therefore wrong too; that
+rebuild was wasted. The actual fix: remove OBJCXX from the build
+entirely. The probe is now pure Objective-C
+(pc/legacy-gl/legacy_gl_macos_diag.m — blocks, __block, no C++
+constructs; the .mm also had an invalid `__block char[64]` array that
+would not have compiled). No enable_language call at all: OBJC is
+already enabled build-wide by SDL's own .m files. The orphaned .mm was
+removed from the local tree; the fork still carries a copy because
+snapshot pushes cannot delete files — it is unreferenced by any
+CMakeLists and must be removed in a real git push. The .m itself cannot
+be compile-checked on Linux (Apple-only, excluded there); it uses only
+the OBJC language SDL already compiles in this exact build, so the
+remaining risk is low, but it is unverified until Danny's build runs.

@@ -646,11 +646,15 @@ if (NOOKERY_RENDERER STREQUAL "legacy-gl")
         extern/aurora/lib/rmlui/ImageEffects.cpp
     )
     if (APPLE)
-        # macOS-only Objective-C++ drawable probe. It lives in its own
-        # subdirectory so enable_language(OBJCXX) cannot leak into SDL's
-        # build: enabling OBJCXX at the top level made CMake compile
-        # SDL's .m files with -std=gnu++20, which clang rejects for
-        # Objective-C (broke Danny's build 2026-12-02).
+        # macOS-only Objective-C drawable probe (pure .m, NOT .mm).
+        # There must be NO enable_language(OBJCXX) anywhere in this
+        # build: enabling OBJCXX made CMake compile SDL's .m files as
+        # OBJCXX (clang++ -std=gnu++20), which clang rejects for
+        # Objective-C — and scoping the call to a subdirectory did not
+        # help, because the language is enabled build-wide at generate
+        # time. The probe lives in its own subdirectory as a static
+        # library; OBJC needs no enable_language call (SDL's own .m
+        # files already have it enabled).
         add_subdirectory(pc/legacy-gl)
         target_link_libraries(acgc PRIVATE legacy_gl_macos_diag)
     endif()
