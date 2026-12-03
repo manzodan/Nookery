@@ -279,12 +279,6 @@ bool alphaTest(int comp, float val, float ref) {
 }
 
 void main() {
-    /* BLACK-SCREEN CANARY (temporary, remove after diagnosis): bypass the
-     * whole TEV/alpha/fog chain and paint every fragment green. If green
-     * shapes appear, the vertex path works and the fault is in TEV/alpha/
-     * texture output; if the screen stays magenta, no fragments reach it. */
-    fragColor = vec4(0.0, 1.0, 0.0, 1.0);
-    return;
     vec2 tc[2];
     tc[0] = v_texcoord0;
     tc[1] = v_texcoord1;

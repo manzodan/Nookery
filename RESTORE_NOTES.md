@@ -1037,3 +1037,21 @@ detaches the broken drawable so a fresh one is established. If the
 framebuffer is still missing after this, the full probe line will show
 whether the context is attached to a different view (ctxViewIsCV) and
 whether the reset changed anything (fb_after).
+
+BREAKTHROUGH — the black screen is fixed (2026-12-03 ~10:00 EST):
+Danny's run with snapshot 69dd11dc showed "[legacy-gl] drawable fixed
+after 1 frame(s)" and fb_status=0x8CD5 (complete) on every sample.
+The clearDrawable step was the key: the earlier run (setView +
+update only) left fb_after=0x8219, while adding clearDrawable before
+setView + update fixed the drawable on the very first frame. The
+software renderer (fix 1) and the full probe line (768-byte buffer)
+also confirmed: renderer=software, ctxViewIsCV=1, vscreen=0,
+renderer=0x01021b06. Danny saw the canary — green outlines of the
+actual game on magenta, and the prelaunch menu appeared when run
+without a disc. The canary is now REVERTED (real clear colour in
+pc_gx_begin_frame, TEV/alpha/fog chain restored in default.frag), so
+the next run should show the real game. The drawable repair loop stays
+in place as a safety net: it stops calling the probe once the
+framebuffer is complete, so it costs nothing after frame 1. The
+frame-stats / present / macos diagnostics stay in place too until
+gameplay is verified.
