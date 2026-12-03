@@ -25,10 +25,14 @@
  * - aurora_enable_vsync: maps onto SDL_GL_SetSwapInterval.
  */
 #include "legacy_gl.h"
+#ifdef __APPLE__
+#include "legacy_gl_macos_diag.h"
+#endif
 #include "legacy_gl_imgui.hpp"
 #include "legacy_gl_rmlui.hpp"
 
 #include <cstdio>
+#include <cstring>
 
 #include <SDL3/SDL.h>
 #include <aurora/aurora.h>
@@ -141,6 +145,24 @@ void pc_legacy_gl_present_diagnostics(char* buf, size_t len) {
              cur != nullptr, cur == s_gl_context,
              window ? (int)(SDL_GL_GetCurrentWindow() == window) : 0,
              (int)glGetError());
+#ifdef __APPLE__
+    /* macOS drawable probe (2026-12-02): the default framebuffer is
+     * GL_FRAMEBUFFER_UNDEFINED even after window move/resize, so the
+     * drawable is fundamentally missing, not stale. Run the probe once
+     * (it inspects the NSView/NSOpenGLContext and attempts a re-attach)
+     * and append its one-line summary. Later samples show the outcome
+     * in the fb_status field of the gl section. */
+    static bool s_macos_diag_done = false;
+    if (!s_macos_diag_done) {
+        s_macos_diag_done = true;
+        char diag[640];
+        pc_legacy_gl_macos_drawable_diag(window, diag, sizeof(diag));
+        size_t used = strlen(buf);
+        if (used + 2 < len) {
+            snprintf(buf + used, len - used, "; %s", diag);
+        }
+    }
+#endif
 }
 
 void pc_legacy_gl_end_frame(void) {

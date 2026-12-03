@@ -859,3 +859,55 @@ libxss-dev, libxxf86vm-dev, libxfixes-dev, libxrender-dev, libxtst-dev,
 libgl-dev, libglx-dev). Also fixed a compile error in the new code:
 this SDL version has no SDL_RendererInfo/SDL_GetRendererInfo — the
 renderer name comes from SDL_GetRendererName().
+
+fb_status result (Danny's run, 2026-12-02 ~18:47 EST):
+`fb_status=0x8219` on every sample = GL_FRAMEBUFFER_UNDEFINED — the
+default framebuffer does not exist: the GL context has no drawable on
+this window. That fully explains the black screen and the persistent
+1286 (every clear/draw is rejected because there is no framebuffer to
+draw into). Everything else is exonerated again: context current and
+ours, right window, OPENGL flag set, renderer=opengl.
+What the vendored SDL3 source says about the drawable: the
+NSOpenGLContext's drawable is established by [NSOpenGLContext update],
+which SDL runs once at context creation (via setWindow: in
+Cocoa_GL_MakeCurrent) and again only when ScheduleContextUpdates runs
+— i.e. on window move/resize/display-change events
+(SDL_cocoawindow.m:1185,1252,2214,2664,2698,2891,3141) — or after a
+swap if the dirty flag is set. Nothing re-runs it during steady
+frames. The window is shown before pc_legacy_gl_init creates our
+context, but the first display may not have happened yet in that same
+run-loop turn, so that one update can fail silently and the drawable
+stays invalid forever. Ruled out as the view-damager: the Metal
+renderer attempt — SDL_render_metal.m checks MTLCreateSystemDefaultDevice
+FIRST and fails before touching the view if there is no Metal device,
+and Cocoa_Metal_CreateView only adds a subview (it does not replace
+the content view), so a failed Metal attempt cannot layer-back the
+content view. The setWantsLayer:TRUE in SDL_cocoawindow.m is only for
+the OpenGL ES/EGL path, not this build. Zero-code test for Danny:
+drag the window by its title bar (move) or drag a corner (resize)
+while the game runs — both trigger ScheduleContextUpdates. If the
+picture appears, the cause is the stale initial drawable update and
+the fix is to force that update after the window is displayed.
+
+Resize/move test result (Danny's run, 2026-12-02 ~18:54 EST): moving and
+resizing the window did NOT fix it — fb_status stays 0x8219. The resize
+itself registered (viewport followed: 1366x768 -> 1254x872, and the game
+logged "Render size" changes), so SDL's ScheduleContextUpdates path
+runs, but the drawable never materializes. The stale-update theory is
+dead: the drawable is fundamentally missing, not stale.
+Next probe (building, Linux-verified — the .mm is Apple-only so it is
+absent from the Linux binary by design): pc/legacy-gl/
+legacy_gl_macos_diag.mm, wired into pc_legacy_gl_present_diagnostics()
+once, on the first stats sample. It reads the ground truth from AppKit
+via SDL_PROP_WINDOW_COCOA_WINDOW_POINTER (this SDL has no SDL_syswm.h;
+WM info moved to window properties): the NSWindow's content view class,
+wantsLayer, layer class, subview count, any Metal subview, the current
+NSOpenGLContext and whether its view is the content view, plus the CGL
+virtual screen and renderer id. When the framebuffer is incomplete it
+attempts a repair — un-layer-back the content view, remove orphaned
+Metal subviews, re-attach the current context's view and update it —
+and reports fb_before/fb_after. CMake: enable_language(OBJCXX) + the
+.mm added to the acgc target under if(APPLE) in the legacy-gl block.
+If the repair works, Danny will see the canary (magenta clear, green
+fragments) — that is the presentation working; the canary is then
+reverted in the next change.

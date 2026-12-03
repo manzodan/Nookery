@@ -645,6 +645,14 @@ if (NOOKERY_RENDERER STREQUAL "legacy-gl")
         extern/aurora/lib/rmlui/GlassFilter.cpp
         extern/aurora/lib/rmlui/ImageEffects.cpp
     )
+    if (APPLE)
+        # macOS-only Objective-C++ probe for the black-screen drawable
+        # issue: inspects the NSView/NSOpenGLContext and attempts a
+        # re-attach (pc/legacy-gl/legacy_gl_macos_diag.mm). Not built on
+        # Linux, where the probe does not exist.
+        enable_language(OBJCXX)
+        target_sources(acgc PRIVATE pc/legacy-gl/legacy_gl_macos_diag.mm)
+    endif()
     # legacy_gl_gbi_runtime.c is restored for reference but NOT compiled:
     # no caller in the renderer; the uintptr_t Gwords sidecar supersedes it.
     target_include_directories(acgc PRIVATE
