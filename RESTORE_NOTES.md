@@ -1134,3 +1134,43 @@ forced alpha once the real cause is found. NOTE: this change is built
 but NOT YET PUSHED — push only after Danny confirms he ran the H3
 build (36d6a1df at the top of git log), so the two tests do not get
 muddled.
+
+Vertex/culling audit + CULLDL no-op (2026-12-03 ~14:00 EST):
+Danny ran the force-opaque build (shader copied by hand) and the
+ground is STILL missing, though the picture changed (text now has
+opaque red backgrounds, tree billboards show square edges, shards
+are small coloured triangles). So the forced alpha is live AND the
+ground is not an alpha/fragment problem — it is geometry. The
+force-opaque (prev.a = 1.0) is REVERTED in this change so the picture
+is clean for the next test; the shader re-copy is automatic this
+time because emu64.c changed and the target relinks (POST_BUILD
+copies the shaders on relink).
+A read-only audit of the vertex-data and culling path (vs 0.9.3)
+verified as correct: seg2k0 segmented-address resolution, command
+bit layouts (Gvtx/Gtri1/Gculldl/Gmoveword), the Vtx struct and
+dl_G_VTX loading, set_position delivery, the CULLDL math and the
+matrices (renderer gets the same projection_mtx via GXSetProjection;
+aspect agrees at 0.75 on 1366x768), and the Gfx 16-byte slots with
+the _GBI_GET_POINTER sidecar. One cosmetic bug noted (not the cause):
+the Vertex.flag bitfield layout does not match the G_CULL_* constants
+(bits 8-13), so the dl_G_CULLDL debug log prints wrong bitfield
+names; culling itself is unaffected (it uses the u16 flag + constants).
+Ranked causes: (H-A1) CULLDL wrongly culls the ground's display list
+— the only mechanism that can remove a whole object; its math is
+right but its inputs are unverified (a stale orthographic HUD
+projection left active when the ground's perspective CULLDL runs,
+or a bad vstart/vend range). (H-A2) dl_G_DL validation silently
+skips a DL whose pointer resolves to garbage. (H-A3/B1) ground
+vertices load from a wrong address (32-bit truncation via the
+_GBI_GET_POINTER w1 fallback, or a bad segment base) — garbage
+positions explain both the missing ground and the garbled coloured
+triangles. (H-B2) shared/nonshared misclassification: vertices
+pre-transformed by a stale matrix at load. (H-B3) packed quad/tri
+index mis-extraction (weakest; byte-identical to 0.9.3).
+Test order: (1) this change — dl_G_CULLDL is a no-op (early return
+at emu64.c:5421). If the ground appears, CULLDL was the culprit;
+then log mask/vstart/vend and the first vertex's clip coords on the
+cull path to see why. (2) If the ground is still missing, log
+vertex_address + resolved pointer + first positions in dl_G_VTX
+(H-A3/H-B1). (3) Only then the AFLAGS_FORCE_VTX_FLAG_COPY flip
+(H-B2) and the set_position4 index log (H-B3).

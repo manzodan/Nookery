@@ -5419,6 +5419,19 @@ void emu64::dl_G_QUAD() {
 }
 
 void emu64::dl_G_CULLDL() {
+    /* Diagnostic no-op (2026-12-03): the ground is still missing after
+     * the C14X2 fix, the direct-geometry fallback and forcing opaque,
+     * so the fault is in geometry, not textures or fragments. CULLDL is
+     * the only mechanism that can remove a whole object, and the stats
+     * show objects being rejected (cull visible/rejected e.g. 5/4).
+     * If the ground appears with culling disabled, CULLDL was wrongly
+     * rejecting it (stale projection/projection_type, or a bad
+     * vstart/vend range) — then add logging of mask/vstart/vend and
+     * the first vertex's clip coords on the cull path to see why.
+     * If the ground is still missing, it is vertex data (bad segment/
+     * pointer in dl_G_VTX), not culling. Remove this early return once
+     * the real cause is found. */
+    return;
     f32 ox;
     f32 oy;
     f32 oz;
