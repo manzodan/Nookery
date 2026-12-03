@@ -1082,3 +1082,16 @@ capped stderr log of C14X2 uploads so Danny's Terminal shows whether
 format 0xA is actually used. If the ground still does not reappear
 and no C14X2 lines appear, the next step is (3): force GXBeginIndexed
 to fall back to the direct path.
+
+Resize breaks the drawable again (2026-12-03 ~12:15 EST):
+Danny: resizing the window makes everything go black again. Cause: the
+drawable repair loop stopped after its first success (s_drawable_ok),
+but a resize destroys the drawable again and nothing re-ran the repair.
+Fix: the loop in pc_legacy_gl_begin_frame is now persistent — it checks
+glCheckFramebufferStatus every frame and re-runs the probe (clearDrawable
++ setView + update) whenever the default framebuffer is incomplete.
+Steady-state cost is one status query per frame; the repair only runs
+while the framebuffer is broken. A 600-consecutive-failure cap stops the
+loop if the repair genuinely cannot fix it (logs once), and the counter
+resets on every success. The probe itself only repairs when the
+framebuffer is incomplete, so re-running it is safe.

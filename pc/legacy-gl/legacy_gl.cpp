@@ -114,30 +114,44 @@ void pc_legacy_gl_shutdown(void) {
 
 void pc_legacy_gl_begin_frame(void) {
 #ifdef __APPLE__
-    /* Drawable repair loop (2026-12-02): the default framebuffer reports
-     * GL_FRAMEBUFFER_UNDEFINED on this Mac, so the context has no
-     * drawable. The probe in legacy_gl_macos_diag.c re-attaches the
-     * context's view and updates it; run it at the start of each frame
-     * until the framebuffer is complete (or 600 frames have passed), so a
-     * fix that only takes effect after the window is displayed is still
-     * picked up. Cheap once the framebuffer is complete (one status
-     * query per frame until then, then nothing). */
+    /* Persistent drawable repair (2026-12-03): the default framebuffer
+     * reports GL_FRAMEBUFFER_UNDEFINED on this Mac, so the context has
+     * no drawable. The probe in legacy_gl_macos_diag.c re-attaches the
+     * context's view and updates it. The first version of this loop
+     * stopped after the first success — but resizing the window destroys
+     * the drawable again and the screen went black, with nothing left to
+     * re-run the repair. So re-check every frame and re-run the repair
+     * whenever the framebuffer is incomplete. The steady-state cost is
+     * one status query per frame; the repair itself only runs while the
+     * framebuffer is broken. A consecutive-failure cap stops the loop if
+     * the repair genuinely cannot fix it (logs once), and the counter
+     * resets on every success. */
     {
-        static bool s_drawable_ok = false;
-        static int s_drawable_tries = 0;
-        if (!s_drawable_ok && s_drawable_tries < 600) {
-            ++s_drawable_tries;
-            char diag[640];
-            if (pc_legacy_gl_macos_drawable_diag(aurora_get_window(), diag,
-                                                 sizeof(diag))) {
-                s_drawable_ok = true;
+        static int s_drawable_fails = 0;
+        static bool s_drawable_gave_up = false;
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            if (s_drawable_fails < 600) {
+                ++s_drawable_fails;
+                char diag[640];
+                if (pc_legacy_gl_macos_drawable_diag(aurora_get_window(), diag,
+                                                     sizeof(diag))) {
+                    std::fprintf(stderr,
+                                 "[legacy-gl] drawable fixed after %d frame(s)\n",
+                                 s_drawable_fails);
+                    s_drawable_fails = 0;
+                    s_drawable_gave_up = false;
+                } else if (s_drawable_fails == 1) {
+                    std::fprintf(stderr, "[legacy-gl] drawable repair: %s\n",
+                                 diag);
+                }
+            } else if (!s_drawable_gave_up) {
+                s_drawable_gave_up = true;
                 std::fprintf(stderr,
-                             "[legacy-gl] drawable fixed after %d frame(s)\n",
-                             s_drawable_tries);
-            } else if (s_drawable_tries == 1) {
-                std::fprintf(stderr, "[legacy-gl] drawable repair: %s\n",
-                             diag);
+                             "[legacy-gl] drawable repair gave up after 600 frames\n");
             }
+        } else {
+            s_drawable_fails = 0;
+            s_drawable_gave_up = false;
         }
     }
 #endif
