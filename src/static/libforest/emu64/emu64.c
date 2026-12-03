@@ -4920,7 +4920,25 @@ void emu64::dl_G_VTX() {
             OSs16tof32(&vtx_p->n.ob[2], &emu_vtx_p->position.z);
 
             /* Flag */
-            if (aflags[AFLAGS_FORCE_VTX_FLAG_COPY] == 0 && (this->geometry_mode & G_TEXTURE_GEN) != 0) {
+            /* Diagnostic (2026-12-03): force copying the N64 vertex flag
+             * instead of forcing SHARED (H-B2 test). The VTX log showed
+             * vertex data is fine (valid 64-bit pointers, sane positions)
+             * and no DLs are rejected, and CULLDL / the indexed path /
+             * alpha are all ruled out — so the remaining suspect is that
+             * when G_TEXTURE_GEN is on, dl_G_VTX forces flag=MTX_SHARED
+             * and pre-transforms the vertex by the CURRENT position_mtx
+             * at load time; if the matrix changes between the load and
+             * the draw, the vertex is in the wrong place (the garbled
+             * coloured triangles, and a ground whose vertices land
+             * off-screen). Note aflags[] cannot be set here: aflags_c::
+             * operator[] returns by value and set() is a no-op unless
+             * AFLAGS_DEBUG is defined, so the flag is forced by changing
+             * this condition instead. Copying the flag means NONSHARED
+             * vertices are transformed at draw time by the then-current
+             * matrix. If the ground appears, the forced-SHARED
+             * pre-transform was the problem. Remove this once the real
+             * cause is fixed. */
+            if (0 && (this->geometry_mode & G_TEXTURE_GEN) != 0) {
                 emu_vtx_p->flag = MTX_SHARED;
             } else {
                 emu_vtx_p->flag = vtx_p->n.flag & MTX_NONSHARED;

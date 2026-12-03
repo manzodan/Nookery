@@ -1200,3 +1200,38 @@ This change adds capped logging only (no behaviour change):
 Readout: no DL REJECT lines and all VTX LOAD lines sane = vertex
 data is fine, so the fault is H-B2 (stale matrix at load) or H-B3
 (bad indices) — next test is the AFLAGS_FORCE_VTX_FLAG_COPY flip.
+
+VTX log result + AFLAGS_FORCE_VTX_FLAG_COPY test (2026-12-03 ~16:45 EST):
+Danny's VTX LOAD log (50 loads) is clean and decisive:
+- All pointers are valid full 64-bit addresses (0x106ffxxxx and
+  0x1068dxxxx), addr == ptr in every line — no truncation, so H-A3
+  (vertex data from a wrong address) is DEAD.
+- No DL REJECT lines at all — no display lists are being skipped,
+  so H-A2 is DEAD.
+- The first positions are sane: small coordinates (hundreds to
+  ~3000) for characters/objects (loads #1-24), and large coordinates
+  with y=640 or y=800 and x/z spanning 0-10240 for the ground/
+  terrain (loads #26-49) — the ground's vertices ARE loaded and look
+  right. One oddity: loads #25/#34/#43/#50 reload the same address
+  0x1061c42e0 (n=8) whose first vertex is (0,0,0); probably a shared
+  origin/placeholder buffer, not yet implicated.
+- The screenshots confirm the picture: trees, MAP sign, characters
+  and text render, but the ground is still a blue void and there are
+  tall thin vertical slabs (walls/fences at odd angles) — consistent
+  with vertices landing in the wrong place, not with missing data.
+Remaining suspects: (H-B2) shared/nonshared misclassification —
+when G_TEXTURE_GEN is on, dl_G_VTX forces flag=MTX_SHARED and
+pre-transforms the vertex by the CURRENT position_mtx at load; if
+the matrix changes before the draw, the vertex is stale (wrong
+place). (H-B3) packed quad/tri index mis-extraction (weakest).
+This change tests H-B2: the flag-forcing condition in dl_G_VTX is
+changed so the flag is always copied from the N64 vertex data
+instead of being forced to SHARED (aflags[] cannot be set here:
+aflags_c::operator[] returns by value and set() is a no-op unless
+AFLAGS_DEBUG is defined), and NONSHARED vertices are transformed
+at draw time by the then-current matrix. Readout: ground appears (correctly placed)
+= the forced-SHARED pre-transform was the problem; ground still
+missing/wrong = H-B3 (bad indices) or the matrix stack itself.
+The CULLDL no-op, the direct-path fallback and the VTX/DL logging
+stay in place for this test (they were already live in the last
+run, so the only new variable is the flag copy).
