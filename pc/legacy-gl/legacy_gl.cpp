@@ -113,6 +113,34 @@ void pc_legacy_gl_shutdown(void) {
 }
 
 void pc_legacy_gl_begin_frame(void) {
+#ifdef __APPLE__
+    /* Drawable repair loop (2026-12-02): the default framebuffer reports
+     * GL_FRAMEBUFFER_UNDEFINED on this Mac, so the context has no
+     * drawable. The probe in legacy_gl_macos_diag.mm re-attaches the
+     * context's view and updates it; run it at the start of each frame
+     * until the framebuffer is complete (or 600 frames have passed), so a
+     * fix that only takes effect after the window is displayed is still
+     * picked up. Cheap once the framebuffer is complete (one status
+     * query per frame until then, then nothing). */
+    {
+        static bool s_drawable_ok = false;
+        static int s_drawable_tries = 0;
+        if (!s_drawable_ok && s_drawable_tries < 600) {
+            ++s_drawable_tries;
+            char diag[640];
+            if (pc_legacy_gl_macos_drawable_diag(aurora_get_window(), diag,
+                                                 sizeof(diag))) {
+                s_drawable_ok = true;
+                std::fprintf(stderr,
+                             "[legacy-gl] drawable fixed after %d frame(s)\n",
+                             s_drawable_tries);
+            } else if (s_drawable_tries == 1) {
+                std::fprintf(stderr, "[legacy-gl] drawable repair: %s\n",
+                             diag);
+            }
+        }
+    }
+#endif
     pc_gx_begin_frame();
     /* Start the ImGui frame now; ac_debug_imgui_draw() populates it later
      * in ac_aurora_end_frame() / run_prelaunch(), and it is rendered in

@@ -652,6 +652,19 @@ int main(int argc, char* argv[]) {
     config.logLevel = borealis::log::to_aurora_level(s_log_level);
     config.imGuiInitCallback = &ac_debug_imgui_init;
 
+#ifdef NOOKERY_RENDERER_LEGACY_GL
+    /* The legacy-gl build renders everything through its own GL 3.3
+     * context; Aurora's SDL_Renderer is never presented (its present
+     * path is GX-gated) and nothing in this build draws with it. Letting
+     * SDL create an OpenGL renderer puts a second GL context on the same
+     * window, and on this Mac the GL context then ends up with no
+     * drawable at all (default framebuffer GL_FRAMEBUFFER_UNDEFINED,
+     * every clear/draw rejected with GL_INVALID_FRAMEBUFFER_OPERATION,
+     * black screen). Force the software renderer so no second GL context
+     * ever exists. Set before aurora_initialize() creates the renderer. */
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+#endif
+
     aurora_initialize(argc, argv, &config);
     AuroraSetViewportPolicy(AURORA_VIEWPORT_STRETCH);
     g_pc_window_w = windowDimensions.width;

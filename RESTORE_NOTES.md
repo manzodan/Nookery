@@ -911,3 +911,27 @@ and reports fb_before/fb_after. CMake: enable_language(OBJCXX) + the
 If the repair works, Danny will see the canary (magenta clear, green
 fragments) — that is the presentation working; the canary is then
 reverted in the next change.
+
+Fix attempts (2026-12-02 ~19:18 EST, in response to Danny: fix it, don't
+just log it). Two changes, one push, so a single pull/rebuild/run tests
+both; the stats log still reports which one took effect.
+1. Force the software SDL renderer in the legacy-gl build
+(pc/src/aurora_main.cpp, before aurora_initialize, guarded by
+NOOKERY_RENDERER_LEGACY_GL): SDL_SetHint(SDL_HINT_RENDER_DRIVER,
+"software"). Aurora's SDL_Renderer is never presented in this build
+(its present path is GX-gated; ImGui uses our own GL backend), so a
+software renderer is harmless — and it means no second GL context is
+ever created on the window. The leading theory for the missing drawable
+is the two GL contexts (Aurora's renderer context + ours) fighting over
+the one NSView. get_sdl_renderer() is only used by Aurora's imgui.cpp
+(init + the GX-gated render path), so nothing in the legacy build needs
+an OpenGL renderer. If this works, the stats line will show
+renderer=software and fb_status=0x8CD5 from the first sample.
+2. Drawable repair loop (pc/legacy-gl/legacy_gl.cpp,
+pc_legacy_gl_begin_frame, Apple-only): run the macOS probe's repair
+(un-layer-back the content view, drop orphaned Metal subviews,
+re-attach the current context's view, update it) at the start of each
+frame until the default framebuffer is complete, capped at 600 frames.
+The probe itself still runs once at frame 300 for the report. If the
+repair takes effect, the screen should change mid-run (magenta first —
+the canary — then the game once the canary is reverted).
