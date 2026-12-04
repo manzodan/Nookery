@@ -126,10 +126,25 @@ void pc_legacy_gl_begin_frame(void) {
      * framebuffer is broken. Never give up: a resize can leave the
      * framebuffer incomplete for many frames, and giving up after 600
      * would leave the screen black for good. The counter only drives
-     * the log line. */
+     * the log line.
+     *
+     * Resize note (2026-12-03 evening): after a resize the framebuffer
+     * can report COMPLETE while the screen is still black — the drawable
+     * is stale (old size) rather than missing. So also re-run the repair
+     * whenever the window's drawable size changes, even if the
+     * framebuffer looks complete. */
     {
         static int s_drawable_fails = 0;
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        static int s_last_w = -1, s_last_h = -1;
+        int w = 0, h = 0;
+        SDL_GetWindowSizeInPixels(aurora_get_window(), &w, &h);
+        bool size_changed = (s_last_w != -1 && (w != s_last_w || h != s_last_h));
+        if (size_changed) {
+            std::fprintf(stderr, "[legacy-gl] window resized to %dx%d, re-running drawable repair\n", w, h);
+        }
+        s_last_w = w; s_last_h = h;
+        if (size_changed ||
+            glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             ++s_drawable_fails;
             char diag[640];
             if (pc_legacy_gl_macos_drawable_diag(aurora_get_window(), diag,
