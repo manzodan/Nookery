@@ -24,6 +24,13 @@ extern "C" {
  * sdl_window is an SDL_Window*. Safe to call from the game thread. */
 int pc_legacy_gl_macos_drawable_diag(void* sdl_window, char* buf, size_t len);
 
+/* Resize repair: always detaches, re-attaches and updates the current
+ * GL context's drawable, even when the framebuffer already reports
+ * complete (after a resize it can be complete yet stale). Returns 1
+ * when the default framebuffer is complete afterwards, 0 otherwise.
+ * sdl_window is an SDL_Window*. Safe to call from the game thread. */
+int pc_legacy_gl_macos_drawable_resize(void* sdl_window);
+
 #ifdef __cplusplus
 }
 #endif

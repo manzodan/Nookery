@@ -261,3 +261,54 @@ int pc_legacy_gl_macos_drawable_diag(void *sdl_window, char *buf,
              fb_after, repaired, gl_err);
     return fb_after == GL_FRAMEBUFFER_COMPLETE ? 1 : 0;
 }
+
+/* Resize repair (2026-12-03): after a window resize the default
+ * framebuffer can report COMPLETE while the screen is still black — the
+ * drawable is stale (old size) rather than missing. The diag probe above
+ * only repairs when the framebuffer is incomplete, so on a resize it does
+ * nothing at all (fb_after == fb_before, repaired == 0) and the "re-running
+ * drawable repair" log line is a no-op. This function always re-attaches
+ * the context's view and updates it, regardless of framebuffer status,
+ * so the drawable is actually rebuilt at the new size. Returns 1 when
+ * the default framebuffer is complete afterwards. */
+int pc_legacy_gl_macos_drawable_resize(void* sdl_window) {
+    SDL_Window* window = (SDL_Window*)sdl_window;
+    id nswindow = NULL;
+    id content_view = NULL;
+    id cur = NULL;
+
+    if (!pthread_main_np()) {
+        return 0;
+    }
+    if (window) {
+        SDL_PropertiesID props = SDL_GetWindowProperties(window);
+        void* p = props ? SDL_GetPointerProperty(
+                              props, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
+                              NULL)
+                        : NULL;
+        nswindow = (id)p;
+    }
+    if (nswindow) {
+        content_view = ((msg_send_id)objc_msgSend)(
+            nswindow, sel_registerName("contentView"));
+    }
+    {
+        Class nsgl_class = objc_getClass("NSOpenGLContext");
+        if (nsgl_class) {
+            cur = ((msg_send_id)objc_msgSend)(
+                (id)nsgl_class, sel_registerName("currentContext"));
+        }
+    }
+    if (!content_view || !cur) {
+        return 0;
+    }
+    /* Detach, re-attach to the (resized) content view, re-establish. */
+    ((msg_send_void)objc_msgSend)(cur, sel_registerName("clearDrawable"));
+    ((msg_send_void_id)objc_msgSend)(cur, sel_registerName("setView:"),
+                                     content_view);
+    ((msg_send_void)objc_msgSend)(cur, sel_registerName("update"));
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER) ==
+                   GL_FRAMEBUFFER_COMPLETE
+               ? 1
+               : 0;
+}
