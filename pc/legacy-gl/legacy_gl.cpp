@@ -130,29 +130,45 @@ void pc_legacy_gl_begin_frame(void) {
      *
      * Resize note (2026-12-03 evening): after a resize the framebuffer
      * can report COMPLETE while the screen is still black — the drawable
-     * is stale (old size) rather than missing. So also re-run the repair
-     * whenever the window's drawable size changes, even if the
-     * framebuffer looks complete. */
+     * is stale (old size) rather than missing, and "drawable fixed" is a
+     * false positive: the status check passes but nothing presents. So
+     * on a resize, re-run the repair for several frames (not just once)
+     * and re-bind the GL context to the window each time, so SDL's
+     * drawable association is refreshed and the swap actually presents. */
     {
         static int s_drawable_fails = 0;
         static int s_last_w = -1, s_last_h = -1;
+        static int s_resize_repair_frames = 0;
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(aurora_get_window(), &w, &h);
         bool size_changed = (s_last_w != -1 && (w != s_last_w || h != s_last_h));
         if (size_changed) {
             std::fprintf(stderr, "[legacy-gl] window resized to %dx%d, re-running drawable repair\n", w, h);
+            s_resize_repair_frames = 5;
         }
         s_last_w = w; s_last_h = h;
-        if (size_changed ||
+        if (s_resize_repair_frames > 0) {
+            --s_resize_repair_frames;
+        }
+        if (s_resize_repair_frames > 0 || size_changed ||
             glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             ++s_drawable_fails;
             char diag[640];
             if (pc_legacy_gl_macos_drawable_diag(aurora_get_window(), diag,
                                                  sizeof(diag))) {
-                std::fprintf(stderr,
-                             "[legacy-gl] drawable fixed after %d frame(s)\n",
-                             s_drawable_fails);
-                s_drawable_fails = 0;
+                /* Re-bind the context so SDL's drawable association is
+                 * refreshed for the (possibly new) window size; without
+                 * this the swap can keep presenting a stale drawable
+                 * even though the framebuffer reports complete. */
+                if (s_gl_context) {
+                    SDL_GL_MakeCurrent(aurora_get_window(), s_gl_context);
+                }
+                if (s_resize_repair_frames == 0 && !size_changed) {
+                    std::fprintf(stderr,
+                                 "[legacy-gl] drawable fixed after %d frame(s)\n",
+                                 s_drawable_fails);
+                    s_drawable_fails = 0;
+                }
             } else if (s_drawable_fails == 1) {
                 std::fprintf(stderr, "[legacy-gl] drawable repair: %s\n",
                              diag);
