@@ -1751,14 +1751,19 @@ void GXSetTevOrder(u32 stage, u32 coord, u32 map, u32 color) {
 
 void GXSetTevColor(u32 id, u32 color_packed) {
     pc_gx_flush_if_begin_complete();
-    /* TEVREG0 uses GXColor fields (byte unpack), others come from EmuColor.raw (shift unpack) */
+    /* Colour fix (2026-12-03): on TARGET_PC emu64 passes a GXColor struct
+     * (bytes R,G,B,A in memory) for ALL registers — REG0 as .color and
+     * REG1/REG2 as a GXColor built from EmuColor.raw. The old code unpacked
+     * REG1/REG2 with pc_unpack_rgba8f (shift-based, expecting a u32 value
+     * 0xRRGGBBAA), but a GXColor reinterpreted as a u32 on little-endian
+     * is (A<<24|B<<16|G<<8|R), so the channels came out reversed (ABGR)
+     * and alpha got the original red value. That is the pink/faint colour
+     * bug: blue water read as yellow, gold text as magenta, brown cliff
+     * as pale pink, all semi-transparent. Use the byte unpack for every
+     * register, matching the GXColor the callers actually pass. */
     if (id < GX_MAX_TEVREG) {
         float c[4];
-        if (id == GX_TEVREG0) {
-            pc_unpack_gxcolor_f(color_packed, c);
-        } else {
-            pc_unpack_rgba8f(color_packed, c);
-        }
+        pc_unpack_gxcolor_f(color_packed, c);
         if (memcmp(g_gx.tev_colors[id], c, sizeof(c)) == 0) return;
         DIRTY(PC_GX_DIRTY_TEV_COLORS);
         memcpy(g_gx.tev_colors[id], c, sizeof(c));
